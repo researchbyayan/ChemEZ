@@ -62,6 +62,7 @@
       "dist/**/*",
       "electron/*.cjs",
       "shared/*.mjs",
+      "publik-app-token.txt",
       "package.json"
     ],
     "extraResources": [

@@ -7,6 +7,7 @@ const fs = require('node:fs/promises');
 const { resolveRoute } = require('./protocol.cjs');
 const { watchBackdrop } = require('./backdrop.cjs');
 const {windowStyle} = require('./window-style.cjs');
+const publik = require('./publik.cjs');
 let window, child, baseURL, activeRequest, backendReady, stopping = false;
 let recentRestarts = [];
 const token = randomBytes(32).toString('hex');
@@ -85,6 +86,11 @@ async function callBackend(method, route, body, signal) {
 function trusted(event) {
   if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error('Untrusted IPC sender.');
 }
+ipcMain.handle('chemez:publik-plan', async (event) => {
+  trusted(event);
+  const {choice}=await publik.offerPlan(publikUI);
+  return {choice};
+});
 ipcMain.handle('chemez:request', async (event, command, payload) => {
   trusted(event);
   const [method, route] = resolveRoute(command,payload);
@@ -240,7 +246,41 @@ function createWindow() {
     }
   });
   window.webContents.on('will-navigate',(event,url) => {if (url !== window.webContents.getURL()) event.preventDefault();});
+}
+function loadApp() {
   if (dev) window.loadURL('http://127.0.0.1:5173'); else window.loadFile(path.join(root,'dist','index.html'));
+}
+// Sign in with publik: its screens are message boxes on the main window, and the sign-in is a modal child
+// window with an in-memory session. The app's own screens load only after the gate.
+function publikSignInWindow(parent, embedUrl) {
+  return new Promise((resolve) => {
+    const win = new BrowserWindow({parent,modal:true,width:480,height:720,title:'Sign in with publik',
+      webPreferences:{partition:'publik-embed',sandbox:true,contextIsolation:true,nodeIntegration:false}});
+    let result='closed';
+    const watch=(url)=>{
+      if(result==='done'||!new URL(url).pathname.startsWith('/embed/done'))return;
+      result='done';
+      if(win.webContents.isLoading())win.webContents.once('did-finish-load',()=>win.close());else win.close();
+    };
+    win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+    win.webContents.on('will-navigate',(event)=>{if(!/^(https?|about|blob|data):/.test(event.url))event.preventDefault();});
+    win.webContents.on('did-navigate',(_event,url)=>watch(url));
+    win.webContents.on('did-navigate-in-page',(_event,url,isMainFrame)=>{if(isMainFrame)watch(url);});
+    win.on('closed',()=>resolve(result));
+    void win.loadURL(embedUrl);
+  });
+}
+const publikUI={
+  show:async(s,signal)=>s.buttons[(await dialog.showMessageBox(window,{title:s.title,message:s.title,detail:[s.body,s.note].filter(Boolean).join('\n\n'),buttons:s.buttons.map(b=>b.label),noLink:true,signal})).response].action,
+  signIn:(embedUrl)=>publikSignInWindow(window,embedUrl),
+};
+// When the person has no model set up yet and publik is their choice, connect publik's OpenAI-compatible API.
+async function connectPublikIfUnset() {
+  const provider=publik.resolveProvider(null);
+  if(provider.kind!=='publik')return;
+  const state=await (await callBackend('GET','/config')).json();
+  if(state.ready??state.has_key)return;
+  await callBackend('PUT','/config',{provider:'compatible',endpoint:provider.baseURL,model:publik.MODELS.balanced,api_key:provider.apiKey});
 }
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
@@ -250,9 +290,12 @@ else {
     // Paint the lightweight shell while Python warms up; IPC waits for health.
     backendReady=startBackend();
     createWindow();
+    // Test harnesses (smoke suites with a throwaway profile) skip the gate; installed copies never set this.
+    const gate=process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.PUBLIK_SELF_TEST?Promise.resolve():publik.ensureSignedIn(publikUI).then(()=>backendReady).then(connectPublikIfUnset).catch(()=>{});
+    gate.then(()=>{if(window&&!window.isDestroyed())loadApp();});
     updater.start();
     backendReady.catch(error=>{dialog.showErrorBox('ChemEZ could not start',error.message);app.quit();});
-    app.on('activate',()=>{if(BrowserWindow.getAllWindows().length===0)createWindow();});
+    app.on('activate',()=>{if(BrowserWindow.getAllWindows().length===0){createWindow();loadApp();}});
   }).catch(error=>{dialog.showErrorBox('ChemEZ could not start',error.message);app.quit();});
   app.on('window-all-closed',() => app.quit());
   app.on('before-quit',() => {stopping=true;activeRequest?.abort();child?.kill();});
