@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="54" viewBox="0 0 220 54" role="img" aria-label="Featured on publik">
+  <rect x="0.5" y="0.5" width="219" height="53" rx="10" fill="#ffffff" stroke="#e0e0e0"/>
+  <g transform="translate(14 10) scale(0.243)" fill="#151824">
+    <path d="M18 4 H66 C98 4 119 26 119 56 C119 86 98 108 66 108 H50 V136 H18 Z"/>
+    <ellipse cx="72" cy="52" rx="27" ry="19" fill="#fff"/>
+    <circle cx="61" cy="56" r="11"/>
+    <circle cx="55" cy="48" r="4.5" fill="#fff"/>
+  </g>
+  <text x="52" y="21" font-family="Figtree,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="9" font-weight="700" letter-spacing="1" fill="#6b6b6b">FEATURED ON</text>
+  <text x="51" y="40" font-family="Figtree,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="22" font-weight="800" letter-spacing="-0.55" fill="#151824">publik<tspan fill="#315cf5">.</tspan></text>
+</svg>
