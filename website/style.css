@@ -15,9 +15,10 @@ h1, h2, h3 { line-height: 1.15; margin: 0; letter-spacing: -.02em; }
 
 .nav { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 28px; padding: 14px clamp(20px, 5vw, 64px); background: rgba(7,11,9,.82); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
 .nav::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: linear-gradient(90deg, var(--mint), var(--green-d)); }
-.brand { display: inline-flex; align-items: center; gap: 9px; font-size: 22px; font-weight: 700; letter-spacing: -.03em; text-decoration: none; }
+.brand { display: inline-flex; align-items: center; gap: 9px; font-size: 22px; text-decoration: none; }
 .brand img { width: 30px; height: 30px; }
-.brand span { color: #969e99; }
+.wordmark { display: inline-flex; align-items: baseline; gap: .07em; color: #f4f6f5; font-weight: 600; letter-spacing: -.6px; white-space: nowrap; }
+.ez-mark { height: .7em; width: auto; flex-shrink: 0; transform: translateY(.02em); color: #8b8e8c; }
 .links { display: flex; gap: 22px; margin-left: auto; font-size: 14px; }
 .links a { text-decoration: none; color: var(--ink2); }
 .links a:hover { color: var(--green); }
