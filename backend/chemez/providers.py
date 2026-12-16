@@ -295,7 +295,11 @@ class Provider:
                         except json.JSONDecodeError as exc:
                             raise ProviderError('Provider returned malformed streaming data.') from exc
                         if 'error' in event or event.get('type') == 'error':
-                            raise ProviderError('Provider reported an error during generation. Check quota and model availability.')
+                            # Pass on the provider's own reason (quota, model, image support) when it gives one.
+                            detail = event.get('error')
+                            detail = detail.get('message') if isinstance(detail, dict) else detail if isinstance(detail, str) else ''
+                            detail = ' '.join(str(detail or '').split())[:300]
+                            raise ProviderError('Provider reported an error during generation'+(f': {detail}' if detail else '. Check quota and model availability.'))
                         if self.config['provider'] in ('openai','compatible','ollama'):
                             choices = event.get('choices',[])
                             if choices and choices[0].get('finish_reason') == 'length':

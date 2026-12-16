@@ -304,8 +304,10 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
         saved_keys = {} if local else {name:bool(config and value==account(config) and has_key) or key_marked(value) for name,value in accounts.items()}
         vision=store.config(2)
         vision_key=bool(vision and (keyless(vision) or await read_key('vision:'+account(vision))))
+        vision_accounts={**accounts,'compatible':account(vision)} if vision and vision['provider']=='compatible' and vision.get('endpoint') not in ('https://integrate.api.nvidia.com/v1','https://openrouter.ai/api/v1') else accounts
+        vision_saved_keys={name:bool(vision and value==account(vision) and vision_key and not keyless(vision)) or key_marked('vision:'+value) for name,value in vision_accounts.items()}
         capability=Provider(vision,'').image_support() if vision and vision_key else Provider(config,'').image_support() if config else 'unknown'
-        return {'config':config,'has_key':has_key,'ready':local or has_key,'warning':'' if local else vault.warning,'saved_keys':saved_keys,'image_support':capability,'vision_config':vision,'vision_has_key':vision_key}
+        return {'config':config,'has_key':has_key,'ready':local or has_key,'warning':'' if local else vault.warning,'saved_keys':saved_keys,'image_support':capability,'vision_config':vision,'vision_has_key':vision_key,'vision_saved_keys':vision_saved_keys}
 
     async def save_settings(config, slot, prefix, missing_url):
         # Chat model (slot 1) and Image reader (slot 2, keys under 'vision:') save the same way.

@@ -430,9 +430,7 @@ test('first launch asks for a chemistry level and sends it with questions',async
   await page.getByRole('button',{name:'Settings',exact:true}).click();
   await page.locator('.settings-pane .setting-value').first().click();
   await page.getByRole('radio',{name:/Graduate/}).click();
-  await page.locator('.settings-window').press('Escape');
-  await page.getByRole('button',{name:'Model settings',exact:true}).click();
-  await expect(page.getByLabel('Chemistry level')).toHaveValue('graduate');
+  await expect(page.locator('.settings-pane .setting-value').first()).toContainText('Graduate');
   await page.screenshot({path:'test-results/level-preference.png'});
 });
 
@@ -542,7 +540,7 @@ test('structure explorer opens on 2D and switches to 3D on the same tab',async({
  expect(await page.evaluate(()=>(window as unknown as {threeDCalls:number}).threeDCalls)).toBe(1);
 });
 
-test('mechanism mode is sent and answer level lives in settings',async({page})=>{
+test('mechanism mode is sent and answer level lives in general settings',async({page})=>{
   await mockDesktop(page);await page.goto('/');
   await expect(page.locator('.composer-tools').getByLabel('Chemistry level')).toHaveCount(0);
   await page.locator('.composer-area').hover(); // Reveal proximity-driven controls before interacting with them.
@@ -551,16 +549,15 @@ test('mechanism mode is sent and answer level lives in settings',async({page})=>
   await page.locator('.composer-area').hover(); // Reveal proximity-driven controls before interacting with them.
   await page.getByRole('button',{name:'Send question',exact:true}).click();
   await expect.poll(()=>page.evaluate(()=>(window as unknown as {lastResponseStyle:string}).lastResponseStyle)).toBe('mechanism');
-  await page.getByRole('button',{name:'Model settings',exact:true}).click();
-  await page.getByLabel('Chemistry level').selectOption('graduate');
-  await expect(page.getByLabel('Chemistry level')).toHaveValue('graduate');
-  await page.getByRole('button',{name:'Close settings',exact:true}).click();
+  await page.getByRole('button',{name:'Settings',exact:true}).click();
+  await page.locator('.settings-pane .setting-value').first().click();
+  await page.getByRole('radio',{name:/Graduate/}).click();
+  await page.locator('.settings-window').press('Escape');
   await page.reload();
   await page.locator('.composer-area').hover(); // Reveal proximity-driven controls before interacting with them.
   await expect(page.getByLabel('Answer style')).toHaveValue('mechanism');
-  await page.getByRole('button',{name:'Model settings',exact:true}).click();
-  await expect(page.getByLabel('Chemistry level')).toHaveValue('graduate');
-  await page.screenshot({path:'test-results/mechanism-level-settings.png'});
+  await page.getByRole('button',{name:'Settings',exact:true}).click();
+  await expect(page.locator('.settings-pane .setting-value').first()).toContainText('Graduate');
 });
 
 test('compound cards fit the window at every size, including after resizing',async({page})=>{
@@ -608,15 +605,16 @@ test('settings window has sections and opens model settings',async({page})=>{
   await page.getByRole('button',{name:/Manage model/}).click();
   await expect(page.locator('dialog.settings[open], .settings[open]').first()).toBeVisible();
 });
-test('a pasted key selects its service',async({page})=>{
+test('a pasted key suggests its service without switching on its own',async({page})=>{
   await mockDesktop(page);await page.goto('/');
   await page.getByRole('button',{name:/Model settings/}).click();
   await expect(page.getByRole('button',{name:/Sign in with OpenRouter/})).toHaveCount(0);
   await page.getByLabel('API key',{exact:true}).fill('nvapi-test-key-12345');
+  await expect(page.getByRole('radio',{name:/NVIDIA/})).toHaveAttribute('aria-checked','false');
+  await page.getByRole('button',{name:'Switch to NVIDIA'}).click();
   await expect(page.getByRole('radio',{name:/NVIDIA/})).toHaveAttribute('aria-checked','true');
-  await expect(page.getByRole('status')).toContainText('NVIDIA key');
   await expect(page.getByLabel('API key',{exact:true})).toHaveValue('nvapi-test-key-12345');
-  await expect(page.getByLabel('Model',{exact:true})).toContainText('Automatic');
+  await expect(page.locator('.api-settings')).toContainText('Automatic');
   await page.locator('.api-settings').screenshot({path:'test-results/model-settings.png'});
 });
 
@@ -690,4 +688,51 @@ test('answer references popup lists lookup sources and handles no sources',async
   await input.fill('Draw ethanol');await input.press('Enter');
   await page.getByRole('button',{name:'References',exact:true}).last().click();
   await expect(page.getByText('No external references were attached to this answer.',{exact:false})).toBeVisible();
+});
+
+// Model & API window: one check per fixed bug from PLAN.md phase 1.
+test('API window: rejected key shows a plain-language message',async({page})=>{
+  await mockDesktop(page);await page.goto('/');
+  await page.evaluate(()=>{const bridge=window.chemez as unknown as {request:(c:string,p?:unknown)=>Promise<unknown>};const original=bridge.request;bridge.request=async(c,p)=>{if(c==='testConnection')throw new Error('HTTP 401 Unauthorized');return original(c,p);};});
+  await page.getByRole('button',{name:/Model settings/}).click();
+  await page.getByRole('radio',{name:/Google Gemini/}).click();
+  await page.getByLabel('API key',{exact:true}).fill('test-key-12345');
+  await page.getByLabel('Model',{exact:true}).selectOption('available-text-model');
+  await page.getByRole('button',{name:'Save & connect'}).click();
+  await expect(page.locator('.api-settings')).toContainText('didn’t accept this key (401)');
+  await expect(page.getByLabel('API key',{exact:true})).toHaveValue('test-key-12345');
+});
+test('API window: arrow keys move between services and status is announced',async({page})=>{
+  await mockDesktop(page);await page.goto('/');
+  await page.getByRole('button',{name:/Model settings/}).click();
+  const checked=page.locator('.service-card[aria-checked="true"]');
+  await checked.focus();const before=await checked.getAttribute('data-service');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.service-card[aria-checked="true"]')).not.toHaveAttribute('data-service',before!);
+  await expect(page.locator('.api-settings [role="status"][aria-live="polite"]').first()).toBeAttached();
+});
+test('API window: no answer-level picker, and Escape is ignored while connecting',async({page})=>{
+  await mockDesktop(page);await page.goto('/');
+  await page.evaluate(()=>{const bridge=window.chemez as unknown as {request:(c:string,p?:unknown)=>Promise<unknown>};const original=bridge.request;bridge.request=async(c,p)=>{if(c==='testConnection')await new Promise(r=>setTimeout(r,1500));return original(c,p);};});
+  await page.getByRole('button',{name:/Model settings/}).click();
+  await expect(page.locator('.api-settings')).not.toContainText('Answer level');
+  await page.getByRole('radio',{name:/Google Gemini/}).click();
+  await page.getByLabel('API key',{exact:true}).fill('test-key-12345');
+  await page.getByLabel('Model',{exact:true}).selectOption('available-text-model');
+  await page.getByRole('button',{name:'Save & connect'}).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.api-settings')).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('Connected');
+});
+test('API window: publik card shows usage as a percentage, never money',async({page})=>{
+  await mockDesktop(page);
+  await page.addInitScript(()=>{const w=window as unknown as {chemez:Record<string,unknown>;usedPublik:boolean[]};w.usedPublik=[];
+    w.chemez.publikStatus=async()=>({base_url:'https://publikhq.com/api/v1',choice:'publik',signed_in:true,used_percent:42.4,plan:'Starter'});
+    w.chemez.publikUse=async(use:boolean)=>{w.usedPublik.push(use);return {config:null,has_key:false,warning:''};};});
+  await page.goto('/');
+  await page.getByRole('button',{name:/Model settings/}).click();
+  await page.getByRole('radio',{name:/publik/}).click();
+  await expect(page.locator('.api-settings')).toContainText('used 42% of your Starter plan');
+  await expect(page.getByLabel('API key',{exact:true})).toHaveCount(0);
+  await expect(page.locator('.api-settings')).not.toContainText('$');
 });

@@ -91,6 +91,23 @@ ipcMain.handle('chemez:publik-plan', async (event) => {
   const {choice}=await publik.offerPlan(publikUI);
   return {choice};
 });
+// The publik card in Model & API: usage as a percentage only (never money), and the user's choice.
+ipcMain.handle('chemez:publik-status', async (event) => {
+  trusted(event);
+  const c=publik.readCredential();
+  const status={base_url:c?.base_url||publik.DEFAULT_BASE_URL,choice:c?.choice??null,signed_in:!!c?.key,used_percent:null,plan:null};
+  if(!c?.key)return status;
+  try{const {wallet}=await publik.readWallet(c.key);if(wallet){status.used_percent=typeof wallet.used_percent==='number'?wallet.used_percent:typeof wallet.prepaid_remaining_percent==='number'?100-wallet.prepaid_remaining_percent:null;status.plan=wallet.plan?.label??null;}}catch{}
+  return status;
+});
+// Stop using publik keeps the install key; the stored choice stops the start-up step reconnecting it.
+ipcMain.handle('chemez:publik-use', async (event, use) => {
+  trusted(event);
+  publik.setChoice(use?'publik':'own_key');
+  if(use){const provider=publik.resolveProvider(null);if(provider.kind==='publik')await callBackend('PUT','/config',{provider:'compatible',endpoint:provider.baseURL,model:publik.MODELS.balanced,api_key:provider.apiKey});}
+  else await callBackend('DELETE','/credentials');
+  return (await callBackend('GET','/config')).json();
+});
 ipcMain.handle('chemez:request', async (event, command, payload) => {
   trusted(event);
   const [method, route] = resolveRoute(command,payload);

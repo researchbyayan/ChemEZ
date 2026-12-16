@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('chemez', {
   appearance: () => ipcRenderer.invoke('chemez:appearance'),
   windowAction: action => ipcRenderer.invoke('chemez:window', action),
   publikPlan: () => ipcRenderer.invoke('chemez:publik-plan'),
+  publikStatus: () => ipcRenderer.invoke('chemez:publik-status'),
+  publikUse: (use) => ipcRenderer.invoke('chemez:publik-use', !!use),
   pickImage: () => ipcRenderer.invoke('chemez:pick-image'),
   saveImage: (payload) => ipcRenderer.invoke('chemez:save-image', payload),
   saveText: text => ipcRenderer.invoke('chemez:save-text', text),
