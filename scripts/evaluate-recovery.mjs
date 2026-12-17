@@ -22,7 +22,7 @@ const server=createServer((req,res)=>{
  });
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-const app=await electron.launch({args:[path.join(root,'electron','main.cjs')],env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:60000});
+const app=await electron.launch({args:[path.join(root,'desktop','main.cjs')],env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:60000});
 const page=await app.firstWindow();const results=[];
 async function snapshot(id){
  if(id==='R07'){

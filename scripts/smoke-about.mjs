@@ -16,7 +16,7 @@ const server=createServer((req,res)=>{let body='';req.on('data',chunk=>body+=chu
 let instance;
 try{
  const captureArgs=captureReadme?['--force-device-scale-factor=2']:[];
- instance=await electron.launch({...(executable?{executablePath:executable,args:captureArgs}:{args:[...captureArgs,path.join(root,'electron/main.cjs')]}),env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:60000});
+ instance=await electron.launch({...(executable?{executablePath:executable,args:captureArgs}:{args:[...captureArgs,path.join(root,'desktop/main.cjs')]}),env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:60000});
  const page=await instance.firstWindow();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.evaluate(()=>localStorage.setItem('chemez-level','undergraduate'));
  await page.evaluate(config=>window.chemez.request('saveConfig',config),{provider:'compatible',endpoint:`http://127.0.0.1:${server.address().port}/v1`,model:captureReadme?'ChemEZ demo':'release-fixture',auth_mode:'none'});await page.reload();

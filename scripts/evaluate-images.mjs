@@ -10,7 +10,7 @@ process.env.CHEMEZ_TEST_SKIP_PUBLIK='1'; // throwaway test profiles skip Sign in
 const directory=path.join(root,'evaluation','runs','image-safety-2026-10-26');
 await mkdir(directory,{recursive:true});
 const profile=await mkdtemp(path.join(os.tmpdir(),'ChemEZ image regressions '));
-const instance=await electron.launch({args:[path.join(root,'electron','main.cjs')],env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:60000});
+const instance=await electron.launch({args:[path.join(root,'desktop','main.cjs')],env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:60000});
 const page=await instance.firstWindow();
 const failures=[],results=[];
 page.on('pageerror',e=>failures.push(e.message));page.on('crash',()=>failures.push('Renderer crash'));

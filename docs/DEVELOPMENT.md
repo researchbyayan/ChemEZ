@@ -104,7 +104,7 @@ Installed copies update from normal (not pre-release) GitHub releases.
    release with the installers, `SHA256SUMS.txt`, `latest.yml`, `latest-linux.yml` and
    blockmaps. It stops if the tag and `package.json` version differ.
 
-`electron/updater.cjs` checks at launch and every 6 hours and shows the update card at
+`desktop/updater.cjs` checks at launch and every 6 hours and shows the update card at
 most once every 7 days. Windows and AppImage builds use electron-updater (download in the
 background, install on restart). An unsigned Mac app cannot replace itself, so the Mac
 build downloads the DMG to Downloads and opens it. Main-process packages are copied into
@@ -143,10 +143,11 @@ chemistry question using your account. No provider credentials are bundled.
 
 ## Architecture and answer protocol
 
-- `electron/`: application lifecycle, backend subprocess, narrow IPC, native export.
-- `backend/chemez/`: FastAPI, provider adapters, Pydantic answer schemas, RDKit,
+- `editions/`: the standard and publik build settings (see `editions/README.md`).
+- `desktop/`: application lifecycle, backend subprocess, narrow IPC, native export.
+- `core/backend/chemez/`: FastAPI, provider adapters, Pydantic answer schemas, RDKit,
   secure credentials, and SQLite persistence.
-- `frontend/src/`: React chat, structured answer blocks, KaTeX, and diagram export.
+- `core/ui/src/`: React chat, structured answer blocks, KaTeX, and diagram export.
 - `scripts/`: portable setup, freezing, development, and smoke checks.
 
 `POST /chat` accepts `{ "text": "Draw ethanol", "conversation_id": null }`.

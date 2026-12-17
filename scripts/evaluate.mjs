@@ -42,7 +42,7 @@ let instance,browser;
 if(option('--attach-profile')){
  const port=(await readFile(path.join(option('--attach-profile'),'DevToolsActivePort'),'utf8')).split('\n')[0];
  browser=await chromium.connectOverCDP('http://127.0.0.1:'+port);
-}else instance=await electron.launch({...(packaged?{executablePath:path.join(root,'release','mac','ChemEZ.app','Contents','MacOS','ChemEZ'),args:[]}:{args:[path.join(root,'electron','main.cjs')]}),env:environment,timeout:60000});
+}else instance=await electron.launch({...(packaged?{executablePath:path.join(root,'release','mac','ChemEZ.app','Contents','MacOS','ChemEZ'),args:[]}:{args:[path.join(root,'desktop','main.cjs')]}),env:environment,timeout:60000});
 const page=instance?await instance.firstWindow():browser.contexts()[0].pages()[0];
 const results=[],crashes=[],pageErrors=[];
 let closing=false;

@@ -24,7 +24,7 @@ let app;
 try{
  const packaged=process.argv.includes('--packaged');
  const executable=process.env.CHEMEZ_ELECTRON_EXE||path.join(root,'release',process.platform==='darwin'?(process.arch==='arm64'?'mac-arm64':'mac')+'/ChemEZ.app/Contents/MacOS/ChemEZ':process.platform==='win32'?'win-unpacked/ChemEZ.exe':'linux-unpacked/chemez');
- const args=packaged?[]:[path.join(root,'electron/main.cjs')];
+ const args=packaged?[]:[path.join(root,'desktop/main.cjs')];
  if(process.argv.includes('--no-sandbox'))args.push('--no-sandbox');
  app=await electron.launch({...(packaged?{executablePath:executable}:{}),args,env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:60000});
  const page=await app.firstWindow();const errors=[];page.on('pageerror',e=>errors.push(e.message));

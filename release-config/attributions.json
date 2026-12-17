@@ -20,7 +20,7 @@
       "license": "MIT",
       "note": "Optional sequence diagnostics; vendored commit 9515620390910dba252c67feb17223717448e119.",
       "licenseFiles": [
-        "backend/vendor/seq_encode/LICENSE"
+        "core/backend/vendor/seq_encode/LICENSE"
       ]
     },
     {
@@ -31,7 +31,7 @@
       "license": "MIT",
       "note": "Liquid-glass rendering; commit 3fed16666d3f6b5a0c9657182199aeb72c510db1.",
       "licenseFiles": [
-        "frontend/src/vendor/vitrio/LICENSE"
+        "core/ui/src/vendor/vitrio/LICENSE"
       ]
     },
     {
@@ -42,8 +42,8 @@
       "license": "BSD-3-Clause",
       "note": "SMILES viewer, version 0.7.0; commit f8395c5f099b197366b51172281989206638c574.",
       "licenseFiles": [
-        "frontend/src/vendor/xsmiles/LICENSE",
-        "frontend/src/vendor/xsmiles/xsmiles.js.LICENSE.txt"
+        "core/ui/src/vendor/xsmiles/LICENSE",
+        "core/ui/src/vendor/xsmiles/xsmiles.js.LICENSE.txt"
       ]
     },
     {
@@ -54,7 +54,7 @@
       "license": "BSD-3-Clause",
       "note": "Local WebAssembly chemistry in the sandboxed SMILES viewer.",
       "licenseFiles": [
-        "frontend/src/vendor/rdkit/LICENSE"
+        "core/ui/src/vendor/rdkit/LICENSE"
       ]
     },
     {

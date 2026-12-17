@@ -1,4 +1,4 @@
-// Generates frontend/src/icons.css: the References icons, drawn for ChemEZ (the rest of the app uses Font Awesome 5), used as masks so color and size follow the text.
+// Generates core/ui/src/icons.css: the References icons, drawn for ChemEZ (the rest of the app uses Font Awesome 5), used as masks so color and size follow the text.
 const I={
 copy:'<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/>',
 'external-link-alt':'<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',

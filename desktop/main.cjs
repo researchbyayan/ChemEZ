@@ -8,6 +8,9 @@ const { resolveRoute } = require('./protocol.cjs');
 const { watchBackdrop } = require('./backdrop.cjs');
 const {windowStyle} = require('./window-style.cjs');
 const publik = require('./publik.cjs');
+const {edition} = require('./edition.cjs');
+// The renderer asks once, at preload, so it can hide publik controls in the standard edition.
+ipcMain.on('chemez:edition', event => {event.returnValue = edition;});
 let window, child, baseURL, activeRequest, backendReady, stopping = false;
 let recentRestarts = [];
 const token = randomBytes(32).toString('hex');
@@ -19,7 +22,7 @@ function launchBackend() {
     const executable = app.isPackaged
       ? path.join(process.resourcesPath, 'backend', process.platform === 'win32' ? 'chemez-backend.exe' : 'chemez-backend')
       : process.env.CHEMEZ_PYTHON || path.join(root,'.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
-    const service = child = spawn(executable, app.isPackaged ? [] : [path.join(root,'backend','run.py')], {
+    const service = child = spawn(executable, app.isPackaged ? [] : [path.join(root,'core','backend','run.py')], {
       env: {...process.env, ...(process.env.CHEMEZ_PROFILE?{}:{CHEMEZ_EVAL_CAPTURE:''}), CHEMEZ_TOKEN:token, CHEMEZ_DATA_DIR:app.getPath('userData'), PYTHONUNBUFFERED:'1'},
       stdio:['ignore','pipe','pipe'], windowsHide:true
     });
@@ -86,6 +89,8 @@ async function callBackend(method, route, body, signal) {
 function trusted(event) {
   if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error('Untrusted IPC sender.');
 }
+// publik controls exist only in the publik edition.
+if(edition==='publik'){
 ipcMain.handle('chemez:publik-plan', async (event) => {
   trusted(event);
   const {choice}=await publik.offerPlan(publikUI);
@@ -108,6 +113,7 @@ ipcMain.handle('chemez:publik-use', async (event, use) => {
   else await callBackend('DELETE','/credentials');
   return (await callBackend('GET','/config')).json();
 });
+}
 ipcMain.handle('chemez:request', async (event, command, payload) => {
   trusted(event);
   const [method, route] = resolveRoute(command,payload);
@@ -217,7 +223,7 @@ ipcMain.handle('chemez:pick-image', async event => {
   const filePath = result.filePaths[0];
   const info = await fs.stat(filePath);
   if (info.size > 15 * 1024 * 1024) throw new Error('Choose an image smaller than 15 MB.');
-  const {imageDimensions} = await import('../shared/image-input.mjs');
+  const {imageDimensions} = await import('../core/shared/image-input.mjs');
   imageDimensions(await fs.readFile(filePath));
   let image = nativeImage.createFromPath(filePath);
   if (image.isEmpty()) throw new Error('That file is not a readable PNG, JPEG, or WebP image.');
@@ -308,7 +314,7 @@ else {
     backendReady=startBackend();
     createWindow();
     // Test harnesses (smoke suites with a throwaway profile) skip the gate; installed copies never set this.
-    const gate=process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.PUBLIK_SELF_TEST?Promise.resolve():publik.ensureSignedIn(publikUI).then(()=>backendReady).then(connectPublikIfUnset).catch(()=>{});
+    const gate=edition!=='publik'||(process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.PUBLIK_SELF_TEST)?Promise.resolve():publik.ensureSignedIn(publikUI).then(()=>backendReady).then(connectPublikIfUnset).catch(()=>{});
     gate.then(()=>{if(window&&!window.isDestroyed())loadApp();});
     updater.start();
     backendReady.catch(error=>{dialog.showErrorBox('ChemEZ could not start',error.message);app.quit();});

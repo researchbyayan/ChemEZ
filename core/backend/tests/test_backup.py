@@ -3,7 +3,7 @@ from pathlib import Path
 import sqlite3
 import pytest
 from chemez.storage import Store
-spec=importlib.util.spec_from_file_location('backup',Path(__file__).resolve().parents[2]/'scripts/backup-data.py')
+spec=importlib.util.spec_from_file_location('backup',Path(__file__).resolve().parents[3]/'scripts/backup-data.py')
 backup=importlib.util.module_from_spec(spec);spec.loader.exec_module(backup)
 
 def test_wal_backup_restores_images_modes_and_settings_without_overwrite(tmp_path):

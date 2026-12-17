@@ -5,7 +5,7 @@
 Vendored `seq_encode/smiles.py` and package marker from hcji/seq_encode,
 commit 9515620390910dba252c67feb17223717448e119.
 Source: https://github.com/hcji/seq_encode
-Copyright and MIT terms are preserved in backend/vendor/seq_encode/LICENSE.
+Copyright and MIT terms are preserved in core/backend/vendor/seq_encode/LICENSE.
 The vendored source is unmodified. ChemEZ wraps it for optional diagnostics;
 the alphabet is returned with each encoding because upstream uses set ordering.
 
@@ -29,7 +29,7 @@ Electron Builder includes Chromium/Electron license files with the application.
 Liquid-glass refraction at the composer and sidebar edges uses vitrio by Eamon Liu, MIT License.
 Source: https://github.com/eamonliu/vitrio, commit 3fed16666d3f6b5a0c9657182199aeb72c510db1.
 The repository's built `dist/vitrio.esm.js` (newer than the npm 0.1.2 release; it adds `attachTo`)
-is vendored unmodified in `frontend/src/vendor/vitrio` with its LICENSE; the type declarations
+is vendored unmodified in `core/ui/src/vendor/vitrio` with its LICENSE; the type declarations
 file is renamed to sit beside it. Only a static decorative light layer is cloned and refracted;
 chat content and credentials are never sampled.
 
@@ -39,7 +39,7 @@ Interactive SMILES/structure view from Bayer-Group/xsmiles, BSD-3-Clause.
 Source: https://github.com/Bayer-Group/xsmiles
 Commit: f8395c5f099b197366b51172281989206638c574 (version 0.7.0).
 The prebuilt `dist/plain/index.js` is vendored unmodified (except the license-comment
-filename) as `frontend/src/vendor/xsmiles/xsmiles.js`, with its LICENSE and bundled
+filename) as `core/ui/src/vendor/xsmiles/xsmiles.js`, with its LICENSE and bundled
 dependency notices alongside. Please cite: Heberle, H. et al. XSMILES: interactive
 visualization for molecules, SMILES and XAI attribution scores. J Cheminform 15, 2 (2023).
 ChemEZ colours atoms by RDKit Gasteiger partial charges; these are not XAI attributions.
@@ -47,8 +47,8 @@ ChemEZ colours atoms by RDKit Gasteiger partial charges; these are not XAI attri
 ## RDKit MinimalLib
 
 `RDKit_minimal.js`/`.wasm` (BSD-3-Clause), as shipped with the XSMILES commit above,
-are vendored in `frontend/src/vendor/rdkit` with their license. XSMILES requires them.
-Both run only inside a sandboxed iframe (`frontend/public/xsmiles-viewer.html`), because
+are vendored in `core/ui/src/vendor/rdkit` with their license. XSMILES requires them.
+Both run only inside a sandboxed iframe (`core/ui/public/xsmiles-viewer.html`), because
 RDKit MinimalLib needs `eval`; the app window CSP is unchanged.
 
 ## chem-skill
@@ -56,7 +56,7 @@ RDKit MinimalLib needs `eval`; the app window CSP is unchanged.
 Common-molecule data (PubChem isomeric SMILES and aliases) from ghutchis/chem-skill,
 MIT License, Copyright (c) 2025 Geoff Hutchison. Source: https://github.com/ghutchis/chem-skill
 Commit: bdb58112cd010cbf6a68a244ed904f4dfb90496f. The MOLECULES and ALIASES tables are
-vendored in `backend/chemez/chem_skill_molecules.py`; two generic aliases ("acid", "alcohol")
+vendored in `core/backend/chemez/chem_skill_molecules.py`; two generic aliases ("acid", "alcohol")
 are not used for structure substitution. Its ETKDG + MMFF conformer approach informed the 3D view.
 
 ## ChemClaw
@@ -91,7 +91,7 @@ them is included:
 
 ## NMRShiftDB2 (¹³C shift data)
 
-`backend/chemez/data/c13_shifts.json.gz` is derived from NMRShiftDB2 (`nmrshiftdb2withsignals.sd`,
+`core/backend/chemez/data/c13_shifts.json.gz` is derived from NMRShiftDB2 (`nmrshiftdb2withsignals.sd`,
 https://sourceforge.net/projects/nmrshiftdb2/files/data/, version of 2024-06-06), built by
 `scripts/build-c13-table.py`. It holds median measured ¹³C shifts for carbon environments
 (structure within 1–4 bonds) and the number of observations.

@@ -11,7 +11,7 @@ const server=createServer((request,response)=>{let body='';request.on('data',c=>
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const endpoint=`http://127.0.0.1:${server.address().port}/v1`;
 const executable=process.env.CHEMEZ_ELECTRON_EXE;
-const app=await electron.launch({...(executable?{executablePath:executable,args:[]}:{args:[path.join(root,'electron/main.cjs')]}),env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:60000});
+const app=await electron.launch({...(executable?{executablePath:executable,args:[]}:{args:[path.join(root,'desktop/main.cjs')]}),env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:60000});
 try{
  const page=await app.firstWindow();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.evaluate(()=>localStorage.setItem('chemez-level','undergraduate'));

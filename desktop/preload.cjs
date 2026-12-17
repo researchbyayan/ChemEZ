@@ -1,6 +1,13 @@
 const { contextBridge, ipcRenderer } = require('electron');
+const edition = ipcRenderer.sendSync('chemez:edition');
 contextBridge.exposeInMainWorld('chemez', {
   platform: process.platform,
+  edition,
+  ...(edition === 'publik' ? {
+    publikPlan: () => ipcRenderer.invoke('chemez:publik-plan'),
+    publikStatus: () => ipcRenderer.invoke('chemez:publik-status'),
+    publikUse: (use) => ipcRenderer.invoke('chemez:publik-use', !!use),
+  } : {}),
   appInfo: () => ipcRenderer.invoke('chemez:app-info'),
   credits: () => ipcRenderer.invoke('chemez:credits'),
   license: id => ipcRenderer.invoke('chemez:license',id),
@@ -18,9 +25,6 @@ contextBridge.exposeInMainWorld('chemez', {
   cancel: () => ipcRenderer.invoke('chemez:cancel'),
   appearance: () => ipcRenderer.invoke('chemez:appearance'),
   windowAction: action => ipcRenderer.invoke('chemez:window', action),
-  publikPlan: () => ipcRenderer.invoke('chemez:publik-plan'),
-  publikStatus: () => ipcRenderer.invoke('chemez:publik-status'),
-  publikUse: (use) => ipcRenderer.invoke('chemez:publik-use', !!use),
   pickImage: () => ipcRenderer.invoke('chemez:pick-image'),
   saveImage: (payload) => ipcRenderer.invoke('chemez:save-image', payload),
   saveText: text => ipcRenderer.invoke('chemez:save-text', text),

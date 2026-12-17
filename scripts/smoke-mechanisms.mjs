@@ -14,7 +14,7 @@ const profile=await mkdtemp(path.join(os.tmpdir(),'ChemEZ mechanism preview '));
 let current=cases[0];
 const server=createServer((req,res)=>{req.resume();req.on('end',()=>{res.writeHead(200,{'Content-Type':'text/event-stream'});res.end('data: '+JSON.stringify({choices:[{delta:{content:JSON.stringify(current.raw)}}]})+'\n\ndata: [DONE]\n\n');});});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-const app=await electron.launch({...(process.env.CHEMEZ_ELECTRON_EXE?{executablePath:process.env.CHEMEZ_ELECTRON_EXE,args:[]}:{args:[path.join(root,'electron/main.cjs')]}),env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:60000});
+const app=await electron.launch({...(process.env.CHEMEZ_ELECTRON_EXE?{executablePath:process.env.CHEMEZ_ELECTRON_EXE,args:[]}:{args:[path.join(root,'desktop/main.cjs')]}),env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:60000});
 try{
  const page=await app.firstWindow(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.evaluate(()=>localStorage.setItem('chemez-level','undergraduate'));

@@ -41,7 +41,7 @@ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(l
 const endpoint=`http://127.0.0.1:${server.address().port}/v1`;
 let executablePath;
 if(packaged){executablePath=process.env.CHEMEZ_ELECTRON_EXE||path.join(root,'release',process.platform==='darwin'?(process.arch==='arm64'?'mac-arm64':'mac')+'/ChemEZ.app/Contents/MacOS/ChemEZ':process.platform==='win32'?'win-unpacked/ChemEZ.exe':'linux-unpacked/chemez');}
-const args=packaged?[]:[path.join(root,'electron','main.cjs')];
+const args=packaged?[]:[path.join(root,'desktop','main.cjs')];
 if(process.argv.includes('--no-sandbox'))args.push('--no-sandbox');
 let instance;
 try{
