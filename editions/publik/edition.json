@@ -1,9 +1,0 @@
-{
-  "edition": "publik",
-  "appId": "org.chemez.publik",
-  "productName": "ChemEZ for publik",
-  "artifactPrefix": "ChemEZ-publik",
-  "tagPrefix": "publik-v",
-  "files": ["publik-app-token.txt"],
-  "targets": ["mac-arm64", "windows-x64"]
-}

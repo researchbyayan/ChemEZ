@@ -12,33 +12,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Both editions are built and smoke-tested on every push (editions/*/edition.json).
-        # publik ships for Mac (Apple silicon) and Windows only.
         include:
           - os: macos-15
             target: mac-arm64
-            edition: standard
           - os: macos-15-intel
             target: mac-x64
-            edition: standard
           - os: windows-latest
             target: windows-x64
-            edition: standard
           - os: ubuntu-22.04
             target: linux-x64
-            edition: standard
-          - os: macos-15
-            target: mac-arm64
-            edition: publik
-            exe: release/mac-arm64/ChemEZ for publik.app/Contents/MacOS/ChemEZ for publik
-          - os: windows-latest
-            target: windows-x64
-            edition: publik
-            exe: release/win-unpacked/ChemEZ for publik.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
-    env:
-      CHEMEZ_EDITION: ${{ matrix.edition }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -66,10 +50,6 @@ jobs:
         run: npm run package
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - name: Point packaged smoke tests at this edition's app
-        if: matrix.exe
-        shell: bash
-        run: echo "CHEMEZ_ELECTRON_EXE=$GITHUB_WORKSPACE/${{ matrix.exe }}" >> "$GITHUB_ENV"
       - run: npm run smoke:backend
       - name: Packaged Electron smoke
         if: runner.os != 'Linux'
@@ -90,14 +70,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: chemez-${{ matrix.edition }}-${{ matrix.target }}-test-evidence
+          name: chemez-${{ matrix.target }}-test-evidence
           path: |
             test-results/
             playwright-report/
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: chemez-${{ matrix.edition }}-${{ matrix.target }}
+          name: chemez-${{ matrix.target }}
           path: |
             release/*.dmg
             release/*.exe
@@ -113,16 +93,11 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      # A plain tag (0.1.5) publishes the standard edition; a publik-v tag (publik-v0.1.5) publishes the publik edition.
-      - name: Pick the edition from the tag
-        shell: bash
-        run: |
-          if [[ "${{ github.ref_name }}" == publik-v* ]]; then echo "EDITION=publik" >> "$GITHUB_ENV"; echo "VERSION=${GITHUB_REF_NAME#publik-v}" >> "$GITHUB_ENV"; else echo "EDITION=standard" >> "$GITHUB_ENV"; echo "VERSION=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"; fi
       - name: Tag matches package.json version
-        run: test "$(node -p "require('./package.json').version")" = "$VERSION"
+        run: test "$(node -p "require('./package.json').version")" = "${{ github.ref_name }}"
       - uses: actions/download-artifact@v4
         with:
-          pattern: chemez-${{ env.EDITION }}-*
+          pattern: chemez-*
           path: out
       - name: Publish release
         env:
@@ -131,5 +106,5 @@ jobs:
           mkdir release
           find out -path '*test-evidence*' -prune -o -type f -print -exec cp {} release/ \;
           rm -f release/latest-mac.yml
-          cd release && sha256sum ChemEZ* > SHA256SUMS.txt
-          gh release create "${{ github.ref_name }}" * --title "$([ "$EDITION" = publik ] && echo "ChemEZ for publik" || echo ChemEZ) $VERSION" --generate-notes
+          cd release && sha256sum ChemEZ-* > SHA256SUMS.txt
+          gh release create "${{ github.ref_name }}" * --title "ChemEZ ${{ github.ref_name }}" --generate-notes

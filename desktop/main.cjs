@@ -8,9 +8,6 @@ const { resolveRoute } = require('./protocol.cjs');
 const { watchBackdrop } = require('./backdrop.cjs');
 const {windowStyle} = require('./window-style.cjs');
 const publik = require('./publik.cjs');
-const {edition} = require('./edition.cjs');
-// The renderer asks once, at preload, so it can hide publik controls in the standard edition.
-ipcMain.on('chemez:edition', event => {event.returnValue = edition;});
 let window, child, baseURL, activeRequest, backendReady, stopping = false;
 let recentRestarts = [];
 const token = randomBytes(32).toString('hex');
@@ -89,8 +86,6 @@ async function callBackend(method, route, body, signal) {
 function trusted(event) {
   if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error('Untrusted IPC sender.');
 }
-// publik controls exist only in the publik edition.
-if(edition==='publik'){
 ipcMain.handle('chemez:publik-plan', async (event) => {
   trusted(event);
   const {choice}=await publik.offerPlan(publikUI);
@@ -113,7 +108,6 @@ ipcMain.handle('chemez:publik-use', async (event, use) => {
   else await callBackend('DELETE','/credentials');
   return (await callBackend('GET','/config')).json();
 });
-}
 ipcMain.handle('chemez:request', async (event, command, payload) => {
   trusted(event);
   const [method, route] = resolveRoute(command,payload);
@@ -314,7 +308,7 @@ else {
     backendReady=startBackend();
     createWindow();
     // Test harnesses (smoke suites with a throwaway profile) skip the gate; installed copies never set this.
-    const gate=edition!=='publik'||(process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.PUBLIK_SELF_TEST)?Promise.resolve():publik.ensureSignedIn(publikUI).then(()=>backendReady).then(connectPublikIfUnset).catch(()=>{});
+    const gate=process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.PUBLIK_SELF_TEST?Promise.resolve():publik.ensureSignedIn(publikUI).then(()=>backendReady).then(connectPublikIfUnset).catch(()=>{});
     gate.then(()=>{if(window&&!window.isDestroyed())loadApp();});
     updater.start();
     backendReady.catch(error=>{dialog.showErrorBox('ChemEZ could not start',error.message);app.quit();});

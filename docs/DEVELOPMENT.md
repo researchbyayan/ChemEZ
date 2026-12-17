@@ -143,7 +143,6 @@ chemistry question using your account. No provider credentials are bundled.
 
 ## Architecture and answer protocol
 
-- `editions/`: the standard and publik build settings (see `editions/README.md`).
 - `desktop/`: application lifecycle, backend subprocess, narrow IPC, native export.
 - `core/backend/chemez/`: FastAPI, provider adapters, Pydantic answer schemas, RDKit,
   secure credentials, and SQLite persistence.
