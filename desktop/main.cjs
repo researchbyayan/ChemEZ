@@ -299,6 +299,29 @@ async function connectPublikIfUnset() {
   if(state.ready??state.has_key)return;
   await callBackend('PUT','/config',{provider:'compatible',endpoint:provider.baseURL,model:publik.MODELS.balanced,api_key:provider.apiKey});
 }
+// Sign-in: the first screen offers Google (then the person's own key) or publik (then no key).
+// Only the chosen method is kept on this computer; Google sign-in needs the ChemEZ account service (not set up yet).
+const accountFile=()=>path.join(app.getPath('userData'),'account.json');
+function readAccount(){try{const value=JSON.parse(require('node:fs').readFileSync(accountFile(),'utf8'));return ['google','publik'].includes(value?.method)?value:null;}catch{return null;}}
+async function writeAccount(value){await fs.writeFile(accountFile(),JSON.stringify(value));}
+const GOOGLE_READY=false; // becomes true once the Neon Auth project exists
+ipcMain.handle('chemez:account', async (event) => {
+  trusted(event);
+  // Smoke suites use a throwaway profile and skip sign-in, as they skip the publik gate.
+  if(process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.CHEMEZ_TEST_SIGN_IN)return {method:'test',google_ready:GOOGLE_READY};
+  return {method:readAccount()?.method??null,google_ready:GOOGLE_READY};
+});
+ipcMain.handle('chemez:sign-in', async (event, method) => {
+  trusted(event);
+  if(method==='google'){
+    if(!GOOGLE_READY)return {ok:false,message:'Google sign-in isn’t available yet. Sign in with publik for now.'};
+  }else if(method==='publik'){
+    await publik.ensureSignedIn(publikUI);
+    await backendReady;await connectPublikIfUnset();
+  }else throw new Error('Unknown sign-in method.');
+  await writeAccount({method});
+  return {ok:true,config:await (await callBackend('GET','/config')).json()};
+});
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance',() => {if(window){window.restore();window.focus();}});
@@ -308,7 +331,8 @@ else {
     backendReady=startBackend();
     createWindow();
     // Test harnesses (smoke suites with a throwaway profile) skip the gate; installed copies never set this.
-    const gate=process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.PUBLIK_SELF_TEST?Promise.resolve():publik.ensureSignedIn(publikUI).then(()=>backendReady).then(connectPublikIfUnset).catch(()=>{});
+    // Returning publik users are checked at start (their sign-in can lapse); everyone else meets the sign-in screen in the app.
+    const gate=readAccount()?.method==='publik'&&!(process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.PUBLIK_SELF_TEST)?publik.ensureSignedIn(publikUI).then(()=>backendReady).then(connectPublikIfUnset).catch(()=>{}):Promise.resolve();
     gate.then(()=>{if(window&&!window.isDestroyed())loadApp();});
     updater.start();
     backendReady.catch(error=>{dialog.showErrorBox('ChemEZ could not start',error.message);app.quit();});

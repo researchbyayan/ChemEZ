@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('chemez', {
   platform: process.platform,
+  account: () => ipcRenderer.invoke('chemez:account'),
+  signIn: method => ipcRenderer.invoke('chemez:sign-in', method),
   publikPlan: () => ipcRenderer.invoke('chemez:publik-plan'),
   publikStatus: () => ipcRenderer.invoke('chemez:publik-status'),
   publikUse: (use) => ipcRenderer.invoke('chemez:publik-use', !!use),

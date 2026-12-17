@@ -736,3 +736,24 @@ test('API window: publik card shows usage as a percentage, never money',async({p
   await expect(page.getByLabel('API key',{exact:true})).toHaveCount(0);
   await expect(page.locator('.api-settings')).not.toContainText('$');
 });
+
+test('sign-in comes first, offers Google and publik, and cannot be skipped',async({page})=>{
+  await mockDesktop(page);
+  await page.addInitScript(()=>{localStorage.removeItem('chemez-level');sessionStorage.setItem('fresh-launch','1');
+    const w=window as unknown as {chemez:Record<string,unknown>;signIns:string[]};w.signIns=[];
+    w.chemez.account=async()=>({method:null,google_ready:false});
+    w.chemez.signIn=async(method:string)=>{w.signIns.push(method);return method==='google'?{ok:false,message:'Google sign-in isn’t available yet. Sign in with publik for now.'}:{ok:true,config:{config:{provider:'compatible',model:'publik-balanced',endpoint:'https://publikhq.com/api/v1'},has_key:true,ready:true,warning:''}};};});
+  await page.goto('/');
+  const dialog=page.getByRole('dialog',{name:'Sign in to ChemEZ'});
+  await expect(dialog).toBeVisible();
+  await expect(page.getByRole('dialog',{name:'Welcome to ChemEZ'})).toHaveCount(0);
+  await expect(dialog.getByRole('button',{name:/Close/})).toHaveCount(0);
+  await page.keyboard.press('Escape');await expect(dialog).toBeVisible();
+  await dialog.getByRole('button',{name:/Continue with Google/}).click();
+  await expect(dialog.getByRole('status')).toContainText('isn’t available yet');
+  await dialog.screenshot({path:'test-results/sign-in.png'});
+  await dialog.getByRole('button',{name:/Sign in with publik/}).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('dialog',{name:'Welcome to ChemEZ'})).toBeVisible();
+  expect(await page.evaluate(()=>(window as unknown as {signIns:string[]}).signIns)).toEqual(['google','publik']);
+});
