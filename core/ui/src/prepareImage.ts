@@ -13,9 +13,9 @@ export async function prepareImage(file:File):Promise<ImageAttachment>{
     const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;
     const context=canvas.getContext('2d');if(!context)throw new Error('Image processing is unavailable.');
     context.drawImage(bitmap,0,0);
-    // Async encoding keeps input responsive; preserve alpha and use a high quality for small labels.
+    // Async encoding keeps input responsive; only compressed WebP images are accepted.
     const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('The image could not be prepared.')),'image/webp',.94));
-    if(!['image/webp','image/png'].includes(blob.type))throw new Error('The image could not be prepared.');
+    if(blob.type!=='image/webp')throw new Error('The image could not be compressed to WebP.');
     const dataUrl=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('The image could not be read.'));reader.readAsDataURL(blob);});
     const data=dataUrl.split(',')[1];if(data.length>8_000_000)throw new Error('The processed image is too large. Try a smaller image.');
     finish(file.size,blob.size);

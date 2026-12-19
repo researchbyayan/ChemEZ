@@ -311,7 +311,7 @@ async function connectPublikIfUnset() {
 // Sign-in: the first screen offers Google (then the person's own key) or publik (then no key).
 // Only the chosen method is kept on this computer; Google sign-in needs the ChemEZ account service (not set up yet).
 const accountFile=()=>path.join(app.getPath('userData'),'account.json');
-function readAccount(){try{const value=JSON.parse(require('node:fs').readFileSync(accountFile(),'utf8'));return ['google','publik'].includes(value?.method)?value:null;}catch{return null;}}
+function readAccount(){try{const value=JSON.parse(require('node:fs').readFileSync(accountFile(),'utf8'));return ['google','email','publik'].includes(value?.method)?value:null;}catch{return null;}}
 async function writeAccount(value){await fs.writeFile(accountFile(),JSON.stringify(value));}
 const GOOGLE_READY=true;
 let googleIdentity;
@@ -320,18 +320,29 @@ ipcMain.handle('chemez:account', async (event) => {
   // Smoke suites use a throwaway profile and skip sign-in, as they skip the publik gate.
   if(process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.CHEMEZ_TEST_SIGN_IN)return {method:'test',google_ready:GOOGLE_READY};
   const method=readAccount()?.method;
-  return {method:method==='google' && !(googleIdentity?.expires>Date.now()) ? null : method??null,google_ready:GOOGLE_READY};
+  return {method:(method==='google'||method==='email') && !(googleIdentity?.expires>Date.now()) ? null : method??null,google_ready:GOOGLE_READY};
 });
+function publikHistorySession(result){
+  const key=result?.key;
+  if(typeof key!=='string'||!key.startsWith('pk_'))return null;
+  const handle=typeof result?.wallet?.account?.handle==='string'&&result.wallet.account.handle.trim()?result.wallet.account.handle.trim().toLowerCase():null;
+  const keyHash=createHash('sha256').update(key).digest('hex');
+  const id=createHash('sha256').update(handle?'handle:'+handle:'key:'+keyHash).digest('hex').slice(0,32);
+  return {subject:'publik-'+id,token:key};
+}
 ipcMain.handle('chemez:sign-in', async (event, method) => {
   trusted(event);
-  if(method==='google'){
-    googleIdentity=await require('./google-auth.cjs').googleSignIn(url=>shell.openExternal(url));
+  let historyPayload={};
+  if(method==='google'||method==='email'){
+    googleIdentity=await require('./google-auth.cjs').googleSignIn(url=>shell.openExternal(url),method);
+    historyPayload={subject:googleIdentity.subject,token:googleIdentity.token};
   }else if(method==='publik'){
-    await publik.ensureSignedIn(publikUI);
+    const publikSession=await publik.ensureSignedIn(publikUI);
     await backendReady;await connectPublikIfUnset();
+    historyPayload=publikHistorySession(publikSession)||{};
   }else throw new Error('Unknown sign-in method.');
-  await callBackend('POST','/history/session',method==='google' ? {subject:googleIdentity.subject,token:googleIdentity.token} : {});
-  if(method!=='google')googleIdentity=undefined;
+  await callBackend('POST','/history/session',historyPayload);
+  if(method!=='google'&&method!=='email')googleIdentity=undefined;
   await writeAccount({method});
   return {ok:true,config:await (await callBackend('GET','/config')).json()};
 });
@@ -345,7 +356,7 @@ else {
     createWindow();
     // Test harnesses (smoke suites with a throwaway profile) skip the gate; installed copies never set this.
     // Returning publik users are checked at start (their sign-in can lapse); everyone else meets the sign-in screen in the app.
-    const gate=readAccount()?.method==='publik'&&!(process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.PUBLIK_SELF_TEST)?publik.ensureSignedIn(publikUI).then(()=>backendReady).then(connectPublikIfUnset).catch(()=>{}):Promise.resolve();
+    const gate=readAccount()?.method==='publik'&&!(process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.PUBLIK_SELF_TEST)?publik.ensureSignedIn(publikUI).then(async publikSession=>{await backendReady;await connectPublikIfUnset();const session=publikHistorySession(publikSession);if(session)await callBackend('POST','/history/session',session);}).catch(()=>{}):Promise.resolve();
     gate.then(()=>{if(window&&!window.isDestroyed())loadApp();});
     updater.start();
     backendReady.catch(error=>{dialog.showErrorBox('ChemEZ could not start',error.message);app.quit();});

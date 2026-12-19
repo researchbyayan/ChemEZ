@@ -20,7 +20,13 @@ for(const entry of registry.entries){
 for(const [location,item] of Object.entries(lock.packages)){
  if(!location||item.dev)continue;
  const name=location.split('node_modules/').at(-1),directory=path.join(root,location);
- const metadata=JSON.parse(await readFile(path.join(directory,'package.json'),'utf8'));
+ let metadata;
+ try{
+  metadata=JSON.parse(await readFile(path.join(directory,'package.json'),'utf8'));
+ }catch(error){
+  if(error?.code==='ENOENT'&&item.optional)continue;
+  throw error;
+ }
  const source=typeof metadata.repository==='string'?metadata.repository:metadata.repository?.url;
  const url=(source||metadata.homepage||'https://www.npmjs.com/package/'+name).replace(/^git\+/, '').replace(/^git:\/\//,'https://').replace(/\.git$/,'');
  const files=(await readdir(directory)).filter(n=>/^(licen[cs]e|copying|notice)/i.test(n));

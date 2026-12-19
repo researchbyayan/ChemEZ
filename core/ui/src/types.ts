@@ -44,8 +44,8 @@ export interface Bridge {
   request(command:'suggestQuestion',payload:{id:string;mode:'concise'|'balanced'|'mechanism';command?:string}):Promise<{question:string}>;
   request(command:'rewindConversation',payload:{id:string;before_message_id:string}):Promise<{id:string;messages:Message[]}>;
   windowAction(action:'minimize'|'toggle-maximize'|'toggle-fullscreen'|'close'|'repaint'):Promise<boolean>;
-  account?():Promise<{method:'google'|'publik'|'test'|null;google_ready:boolean}>;
-  signIn?(method:'google'|'publik'):Promise<{ok:boolean;message?:string;config?:ConfigState}>;
+  account?():Promise<{method:'google'|'email'|'publik'|'test'|null;google_ready:boolean}>;
+  signIn?(method:'google'|'email'|'publik'):Promise<{ok:boolean;message?:string;config?:ConfigState}>;
   publikPlan?():Promise<{choice:'publik'|'own_key'|null}>;
   publikStatus?():Promise<{base_url:string;choice:'publik'|'own_key'|null;signed_in:boolean;used_percent:number|null;plan:string|null}>;
   publikUse?(use:boolean):Promise<ConfigState>;

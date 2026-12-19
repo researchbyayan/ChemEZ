@@ -12,9 +12,9 @@ function GoogleLogo(){
   </svg>;
 }
 export function SignIn({googleReady,onDone,onClose,initialError=''}:{googleReady:boolean;onDone:(config?:ConfigState)=>void;onClose?:()=>void;initialError?:string}){
-  const [busy,setBusy]=useState<'google'|'publik'|null>(null);
+  const [busy,setBusy]=useState<'google'|'email'|'publik'|null>(null);
   const [message,setMessage]=useState('');
-  async function choose(method:'google'|'publik'){
+  async function choose(method:'google'|'email'|'publik'){
     setBusy(method);setMessage('');
     try{if(!window.chemez.signIn)throw new Error('Restart the updated ChemEZ app to use sign-in.');const result=await window.chemez.signIn(method);if(result.ok)onDone(result.config);else setMessage(result.message||'Sign-in did not finish. Try again.');}
     catch(e){setMessage(errorMessage(e));}
@@ -30,6 +30,10 @@ export function SignIn({googleReady,onDone,onClose,initialError=''}:{googleReady
       <button type="button" className="level-option" disabled={!!busy} aria-describedby="google-blurb" onClick={()=>void choose('google')}>
         <GoogleLogo/><span className="level-name">{busy==='google'?'Signing in…':'Continue with Google'}</span>
         <span className="level-blurb" id="google-blurb">Sign in to your account, then connect your own AI key.{googleReady?'':' Coming soon.'}</span>
+      </button>
+      <button type="button" className="level-option" disabled={!!busy} aria-describedby="email-blurb" onClick={()=>void choose('email')}>
+        <span className="level-name">{busy==='email'?'Signing in…':'Continue with Email'}</span>
+        <span className="level-blurb" id="email-blurb">Sign in or create an account with email and password.</span>
       </button>
     </div>
     <p className="level-note" role="status" aria-live="polite">{message||initialError}</p>
