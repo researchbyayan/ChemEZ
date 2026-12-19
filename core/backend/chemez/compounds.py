@@ -8,7 +8,7 @@ checked with RDKit; a model may only suggest which name was meant.
 import difflib, json, re, sqlite3
 import httpx
 from rdkit import Chem
-from rdkit.Chem import Descriptors, rdMolDescriptors
+from rdkit.Chem import rdMolDescriptors
 from .common_names import COMMON, normalize
 
 PUBCHEM = 'https://pubchem.ncbi.nlm.nih.gov/rest'
@@ -58,6 +58,7 @@ class Cache:
 
 def computed(smiles):
     """Properties RDKit calculates, so they cannot be wrong."""
+    from rdkit.Chem import Descriptors
     mol = Chem.MolFromSmiles(smiles)
     return {'formula': rdMolDescriptors.CalcMolFormula(mol), 'molar_mass': round(Descriptors.MolWt(mol), 2)}
 

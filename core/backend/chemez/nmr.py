@@ -6,7 +6,7 @@ the shifts, then checks the counts any correct spectrum must satisfy for this st
 """
 import re
 from rdkit import Chem
-from rdkit.Chem import Descriptors, rdMolDescriptors
+from rdkit.Chem import rdMolDescriptors
 
 
 def _unique(mol, symbol):
@@ -41,6 +41,7 @@ def facts(smiles):
             neighbours = sum(n.GetTotalNumHs() for n in atom.GetNeighbors() if n.GetSymbol() == 'C')
             hydrogens.append((count, atom, neighbours))
     total_h = sum(a.GetTotalNumHs() for a in mol.GetAtoms())
+    from rdkit.Chem import Descriptors
     mass = round(Descriptors.MolWt(mol))
     text = ' '.join([
         f'{len(carbons)} distinct carbon environment(s): ' + '; '.join(

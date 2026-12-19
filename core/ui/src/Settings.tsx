@@ -19,7 +19,7 @@ const keyService=(value:string):Service|null=>/^nvapi-/.test(value)?'nvidia':/^s
 // A key is worth checking once it looks complete for its service.
 const keyLooksComplete=(service:Service,value:string)=>{const v=value.trim();const want:Partial<Record<Service,RegExp>>={nvidia:/^nvapi-.{30,}$/,anthropic:/^sk-ant-.{30,}$/,openrouter:/^sk-or-.{30,}$/,gemini:/^AIza.{30,}$/,openai:/^sk-.{30,}$/};return want[service]?.test(v)??v.length>=8;};
 const services:Record<Service,{name:string;icon:string;blurb:string;keyHint?:string;keySource?:string;note:string}>={
-  publik:{name:'publik',icon:'fas fa-eye',blurb:'Your publik account, no key',note:'Answers use your publik plan. Usage is shown as a percentage of your plan.'},
+  publik:{name:'Publik',icon:'fas fa-eye',blurb:'Your Publik account, no key',note:'Answers use your Publik plan. Usage is shown as a percentage of your plan.'},
   openrouter:{name:'OpenRouter',icon:'fas fa-route',blurb:'Sign in, no key to copy',keyHint:'Or paste an OpenRouter key (sk-or-…)',keySource:'openrouter.ai',note:'Sign in with your OpenRouter account and ChemEZ receives a key automatically. Free models are available; paid models use your OpenRouter credits.'},
   gemini:{name:'Google Gemini',icon:'fab fa-google',blurb:'Free tier available',keyHint:'Paste your Google AI Studio key',keySource:'aistudio.google.com',note:'Flash-Lite has a free tier on eligible Free-tier projects; paid projects are billed.'},
   openai:{name:'OpenAI',icon:'fas fa-bolt',blurb:'GPT models',keyHint:'Paste your OpenAI API key (sk-…)',keySource:'platform.openai.com',note:'API usage is billed separately from a ChatGPT subscription.'},
@@ -147,12 +147,12 @@ function ConnectionSettings({initial,onClose,onSave,vision=false,onSwitch}:{init
     catch(e){if(run===connectRun.current)setStatus({kind:'error',text:friendly(e)});}finally{if(run===connectRun.current)setBusy(false);}
   }
   async function usePublik(use:boolean){
-    setBusy(true);setStatus({kind:'info',text:use?'Connecting your publik account…':'Stopping publik…'});
+    setBusy(true);setStatus({kind:'info',text:use?'Connecting your Publik account…':'Stopping Publik…'});
     try{
       const result=await window.chemez.publikUse!(use);setState(slotState(result,vision));onSave(result);
       setPublik(await window.chemez.publikStatus!().catch(()=>null));
-      if(use){if(model!=='publik-balanced'&&publikModels.some(m=>m.id===model)){const saved=await window.chemez.request('saveConfig',{...result.config!,model});setState(saved);onSave(saved);}await window.chemez.request('testConnection');setStatus({kind:'ok',text:'Connected to publik. You’re ready to chat.'});}
-      else setStatus({kind:'info',text:'publik is off. Pick another service and add your own key. Your publik sign-in is kept.'});
+      if(use){if(model!=='publik-balanced'&&publikModels.some(m=>m.id===model)){const saved=await window.chemez.request('saveConfig',{...result.config!,model});setState(saved);onSave(saved);}await window.chemez.request('testConnection');setStatus({kind:'ok',text:'Connected to Publik. You’re ready to chat.'});}
+      else setStatus({kind:'info',text:'Publik is off. Pick another service and add your own key. Your Publik sign-in is kept.'});
     }catch(e){setStatus({kind:'error',text:friendly(e)});}finally{setBusy(false);}
   }
   async function getPlan(){
@@ -186,9 +186,9 @@ function ConnectionSettings({initial,onClose,onSave,vision=false,onSwitch}:{init
       </button>)}</div>
       <p className="storage-note">{info.note}</p>
       {service==='publik'&&<div className="field-help">
-        {publik?.used_percent!=null?<>You’ve used {Math.round(publik.used_percent)}% of {publik.plan?`your ${publik.plan} plan`:'your publik use'}. </>:publik?.signed_in?'Signed in to publik. ':'Not signed in to publik yet. '}
+        {publik?.used_percent!=null?<>You’ve used {Math.round(publik.used_percent)}% of {publik.plan?`your ${publik.plan} plan`:'your Publik use'}. </>:publik?.signed_in?'Signed in to Publik. ':'Not signed in to Publik yet. '}
         <button type="button" className="text-action" disabled={busy} onClick={()=>void getPlan()}>Get a plan</button>
-        {publikActive&&<> · <button type="button" className="text-action" disabled={busy} onClick={()=>void usePublik(false)}>Stop using publik</button></>}
+        {publikActive&&<> · <button type="button" className="text-action" disabled={busy} onClick={()=>void usePublik(false)}>Stop using Publik</button></>}
       </div>}
       {service==='compatible'&&<div className="field-row">
         <label>Preset<select aria-label="Gateway preset" value={endpoint==='http://127.0.0.1:4000/v1'?'litellm':endpoint==='http://127.0.0.1:3000/v1'?'routerly':'custom'} disabled={busy} onChange={e=>{const value=e.target.value==='litellm'?'http://127.0.0.1:4000/v1':e.target.value==='routerly'?'http://127.0.0.1:3000/v1':'';setEndpoint(value);setModels([]);setModel('auto');}}><option value="custom">Custom URL</option><option value="litellm">Local LiteLLM</option><option value="routerly">Local Routerly</option></select></label>
@@ -210,7 +210,7 @@ function ConnectionSettings({initial,onClose,onSave,vision=false,onSwitch}:{init
         </span>
       </div>
       <p className={status?'notice '+(status.kind==='ok'?'connected':status.kind==='error'?'error':''):'sr-only'} role="status" aria-live="polite">{status?.text||''}</p>
-      <div className="settings-buttons">{busy?<button type="button" onClick={cancelConnect}>Cancel</button>:<button type="button" onClick={onClose}>Cancel</button>}<span/>{status?.kind==='ok'?<button type="button" className="primary" onClick={onClose}>Start chatting <i className="fas fa-arrow-right" aria-hidden="true"/></button>:<button type="submit" className="primary" disabled={busy||loading}>{busy?'Connecting…':<>{service==='publik'&&!publikActive?'Use publik':'Save & connect'} <i className="fas fa-plug" aria-hidden="true"/></>}</button>}</div>
+      <div className="settings-buttons">{busy?<button type="button" onClick={cancelConnect}>Cancel</button>:<button type="button" onClick={onClose}>Cancel</button>}<span/>{status?.kind==='ok'?<button type="button" className="primary" onClick={onClose}>Start chatting <i className="fas fa-arrow-right" aria-hidden="true"/></button>:<button type="submit" className="primary" disabled={busy||loading}>{busy?'Connecting…':<>{service==='publik'&&!publikActive?'Use Publik':'Save & connect'} <i className="fas fa-plug" aria-hidden="true"/></>}</button>}</div>
     </form>
   </dialog>;
 }

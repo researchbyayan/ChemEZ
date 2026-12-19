@@ -8,6 +8,7 @@ const { resolveRoute } = require('./protocol.cjs');
 const { watchBackdrop } = require('./backdrop.cjs');
 const {windowStyle} = require('./window-style.cjs');
 const publik = require('./publik.cjs');
+const {timer,timingReceiver}=require('./performance.cjs');
 let window, child, baseURL, activeRequest, backendReady, stopping = false;
 let recentRestarts = [];
 const token = randomBytes(32).toString('hex');
@@ -15,6 +16,7 @@ const root = path.join(__dirname, '..');
 if (process.env.CHEMEZ_PROFILE) app.setPath('userData', path.resolve(process.env.CHEMEZ_PROFILE));
 const dev = !app.isPackaged && process.env.CHEMEZ_DEV === '1';
 function launchBackend() {
+  const spawned=timer('backend.spawn');
   return new Promise((resolve, reject) => {
     const executable = app.isPackaged
       ? path.join(process.resourcesPath, 'backend', process.platform === 'win32' ? 'chemez-backend.exe' : 'chemez-backend')
@@ -34,13 +36,13 @@ function launchBackend() {
         try {
           const data = JSON.parse(line);
           if (data.ready && Number.isInteger(data.port) && data.port > 0 && data.port < 65536) {
-            baseURL = `http://127.0.0.1:${data.port}`; ready = true; clearTimeout(timeout); resolve();
+            baseURL = `http://127.0.0.1:${data.port}`; ready = true; clearTimeout(timeout); spawned(); resolve();
           }
         } catch { /* Non-protocol output is ignored. */ }
       }
     });
     // RDKit/encoder diagnostics go to stderr; do not forward user structures to logs.
-    service.stderr.on('data', () => {});
+    service.stderr.on('data', timingReceiver());
     service.on('error', error => {clearTimeout(timeout); reject(error);});
     service.on('exit', () => {
       clearTimeout(timeout);
@@ -63,9 +65,10 @@ function launchBackend() {
   });
 }
 async function startBackend() {
+  const healthy=timer('backend.health');
   await launchBackend();
   for(let attempt=0;attempt<100;attempt++){
-    try{const response=await fetch(baseURL+'/health',{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(2000)});if(response.ok)return;}catch{}
+    try{const response=await fetch(baseURL+'/health',{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(2000)});if(response.ok){healthy();return;}}catch{}
     await new Promise(resolve=>setTimeout(resolve,100));
   }
   throw new Error('The chemistry service failed its startup health check.');
@@ -111,6 +114,7 @@ ipcMain.handle('chemez:publik-use', async (event, use) => {
 ipcMain.handle('chemez:request', async (event, command, payload) => {
   trusted(event);
   const [method, route] = resolveRoute(command,payload);
+  if(!googleIdentity && readAccount()?.method==='google' && ['listConversations','searchConversations','listDiagrams'].includes(command))return [];
   const body = command === 'resolveCitation' ? {citation:payload.citation} : command === 'rewindConversation' ? {before_message_id:payload.before_message_id} : command === 'suggestQuestion' ? {mode:payload.mode,command:payload.command||''} : command === 'updateConversation' ? {title:payload.title,pinned:payload.pinned,...(typeof payload.archived==='boolean'?{archived:payload.archived}:{})} : ['structure3d','analyseStructure'].includes(command) ? {smiles:payload.smiles} : ['saveConfig','saveVisionConfig','loadModels'].includes(command) ? payload : undefined;
   return (await callBackend(method, route, body)).json();
 });
@@ -120,11 +124,13 @@ ipcMain.handle('chemez:chat', async (event,payload) => {
   if (payload?.command != null && !['versus','stepbystep','synthesis','practice','nomenclature','lab','calc','spectra'].includes(payload.command)) throw new Error('Invalid selected command.');
   if (payload?.response_style !== undefined && !['balanced','concise','mechanism'].includes(payload.response_style)) throw new Error('Invalid answer style.');
   if (payload?.level !== undefined && !['school','undergraduate','graduate'].includes(payload.level)) throw new Error('Invalid learner level.');
-  if (!payload || typeof payload.text !== 'string' || (!payload.text.trim() && !payload.images?.length) || payload.text.length > 12000 || !Array.isArray(payload.images) || payload.images.length > 4 || payload.images.some(image=>!image||image.mime!=='image/png'||typeof image.data!=='string'||image.data.length>8_000_000)) throw new Error('Enter a question or attach up to four supported images.');
+  if (!payload || typeof payload.text !== 'string' || (!payload.text.trim() && !payload.images?.length) || payload.text.length > 12000 || !Array.isArray(payload.images) || payload.images.length > 4 || payload.images.some(image=>!image||!['image/png','image/jpeg','image/webp'].includes(image.mime)||typeof image.data!=='string'||image.data.length>8_000_000)) throw new Error('Enter a question or attach up to four supported images.');
+  const headersReady=timer('chat.headers'),firstEvent=timer('chat.first_event'),completed=timer('chat.complete');
   activeRequest = new AbortController();
   const send = value => { if (window && !window.isDestroyed()) window.webContents.send('chemez:event',value); };
   try {
     const response = await callBackend('POST','/chat',payload,activeRequest.signal);
+    headersReady();
     let buffer = '';
     const decoder = new TextDecoder();
     for await (const chunk of response.body) {
@@ -133,12 +139,12 @@ ipcMain.handle('chemez:chat', async (event,payload) => {
       let newline;
       while ((newline = buffer.indexOf('\n')) !== -1) {
         const line = buffer.slice(0,newline); buffer = buffer.slice(newline+1);
-        if (line.trim()) send(JSON.parse(line));
+        if (line.trim()) {firstEvent();send(JSON.parse(line));}
       }
     }
   } catch (error) {
     if (error.name !== 'AbortError') send({type:'error',message:error.message});
-  } finally {activeRequest = null; send({type:'finished'});}
+  } finally {completed();activeRequest = null; send({type:'finished'});}
 });
 // Links the app may open in the user's browser: email, and https on these sites only.
 const LINK_HOSTS = ['github.com','linkedin.com','www.linkedin.com','scholar.google.com','openrouter.ai','build.nvidia.com','aistudio.google.com','platform.openai.com','console.anthropic.com','pubchem.ncbi.nlm.nih.gov'];
@@ -170,6 +176,7 @@ ipcMain.handle('chemez:open-link', (event, url) => {
 // receives the code, and the key goes straight from OpenRouter into ChemEZ's key store.
 ipcMain.handle('chemez:openrouter-signin', async event => {
   trusted(event);
+  const returnStyles = await fs.readFile(path.join(root,'dist/auth/return.css'),'utf8');
   const verifier = randomBytes(32).toString('base64url');
   const challenge = createHash('sha256').update(verifier).digest('base64url');
   const state = randomBytes(16).toString('hex');
@@ -178,7 +185,7 @@ ipcMain.handle('chemez:openrouter-signin', async event => {
       const url = new URL(request.url, 'http://localhost');
       if (url.pathname !== '/callback') { response.writeHead(404).end(); return; }
       const ok = url.searchParams.get('state') === state && url.searchParams.get('code');
-      response.writeHead(200, {'Content-Type':'text/html; charset=utf-8'}).end(`<!doctype html><title>ChemEZ</title><body style="font-family:-apple-system,sans-serif;background:#111;color:#eee;display:grid;place-items:center;height:100vh;margin:0"><p>${ok ? 'Signed in. You can close this tab and return to ChemEZ.' : 'Sign-in failed. Return to ChemEZ and try again.'}</p>`);
+      response.writeHead(200, {'Content-Type':'text/html; charset=utf-8'}).end(`<!doctype html><title>${ok ? 'Signed In' : 'Sign-In Failed'} | ChemEZ</title><meta name="viewport" content="width=device-width, initial-scale=1"><style>${returnStyles}</style><body><main><h1>${ok ? 'Signed In' : 'Sign-In Failed'}</h1><p>${ok ? 'You can close this tab and return to ChemEZ.' : 'Return to ChemEZ and try again.'}</p></main>`);
       clearTimeout(timer); server.close();
       ok ? resolve(url.searchParams.get('code')) : reject(new Error('OpenRouter sign-in was cancelled or did not match this request.'));
     });
@@ -217,6 +224,7 @@ ipcMain.handle('chemez:pick-image', async event => {
   const filePath = result.filePaths[0];
   const info = await fs.stat(filePath);
   if (info.size > 15 * 1024 * 1024) throw new Error('Choose an image smaller than 15 MB.');
+  const prepared=timer('image.pick');
   const {imageDimensions} = await import('../core/shared/image-input.mjs');
   imageDimensions(await fs.readFile(filePath));
   let image = nativeImage.createFromPath(filePath);
@@ -225,6 +233,7 @@ ipcMain.handle('chemez:pick-image', async event => {
   if (Math.max(size.width,size.height) > 1600) image = image.resize(size.width >= size.height ? {width:1600} : {height:1600},{quality:'better'});
   const data = image.toPNG().toString('base64');
   if (data.length > 8_000_000) throw new Error('The processed image is too large. Try a smaller image.');
+  prepared();
   return {name:path.basename(filePath),mime:'image/png',data,dataUrl:`data:image/png;base64,${data}`};
 });
 ipcMain.handle('chemez:save-image', async (event, payload) => {
@@ -267,11 +276,11 @@ function createWindow() {
 function loadApp() {
   if (dev) window.loadURL('http://127.0.0.1:5173'); else window.loadFile(path.join(root,'dist','index.html'));
 }
-// Sign in with publik: its screens are message boxes on the main window, and the sign-in is a modal child
+// Sign in with Publik: its screens are message boxes on the main window, and the sign-in is a modal child
 // window with an in-memory session. The app's own screens load only after the gate.
 function publikSignInWindow(parent, embedUrl) {
   return new Promise((resolve) => {
-    const win = new BrowserWindow({parent,modal:true,width:480,height:720,title:'Sign in with publik',
+    const win = new BrowserWindow({parent,modal:true,width:480,height:720,title:'Sign in with Publik',
       webPreferences:{partition:'publik-embed',sandbox:true,contextIsolation:true,nodeIntegration:false}});
     let result='closed';
     const watch=(url)=>{
@@ -304,21 +313,25 @@ async function connectPublikIfUnset() {
 const accountFile=()=>path.join(app.getPath('userData'),'account.json');
 function readAccount(){try{const value=JSON.parse(require('node:fs').readFileSync(accountFile(),'utf8'));return ['google','publik'].includes(value?.method)?value:null;}catch{return null;}}
 async function writeAccount(value){await fs.writeFile(accountFile(),JSON.stringify(value));}
-const GOOGLE_READY=false; // becomes true once the Neon Auth project exists
+const GOOGLE_READY=true;
+let googleIdentity;
 ipcMain.handle('chemez:account', async (event) => {
   trusted(event);
   // Smoke suites use a throwaway profile and skip sign-in, as they skip the publik gate.
   if(process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.CHEMEZ_TEST_SIGN_IN)return {method:'test',google_ready:GOOGLE_READY};
-  return {method:readAccount()?.method??null,google_ready:GOOGLE_READY};
+  const method=readAccount()?.method;
+  return {method:method==='google' && !(googleIdentity?.expires>Date.now()) ? null : method??null,google_ready:GOOGLE_READY};
 });
 ipcMain.handle('chemez:sign-in', async (event, method) => {
   trusted(event);
   if(method==='google'){
-    if(!GOOGLE_READY)return {ok:false,message:'Google sign-in isn’t available yet. Sign in with publik for now.'};
+    googleIdentity=await require('./google-auth.cjs').googleSignIn(url=>shell.openExternal(url));
   }else if(method==='publik'){
     await publik.ensureSignedIn(publikUI);
     await backendReady;await connectPublikIfUnset();
   }else throw new Error('Unknown sign-in method.');
+  await callBackend('POST','/history/session',method==='google' ? {subject:googleIdentity.subject,token:googleIdentity.token} : {});
+  if(method!=='google')googleIdentity=undefined;
   await writeAccount({method});
   return {ok:true,config:await (await callBackend('GET','/config')).json()};
 });

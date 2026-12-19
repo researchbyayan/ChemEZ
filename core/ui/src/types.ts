@@ -13,7 +13,7 @@ export type Block = {id:string;references?:{title:string;url?:string;provenance:
 );
 export interface Structure3D {molblock:string|null;force_field:string|null;properties:{formula:string;molar_mass:number;exact_mass:number;logp:number;tpsa:number;h_bond_donors:number;h_bond_acceptors:number;rotatable_bonds:number;rings:number;aromatic_rings:number;stereocentres:number;formal_charge:number;heavy_atoms:number}}
 export interface StructureAnalysis {lewis_svg?:string|null;hydrogens_svg?:string|null;lewis_hydrogens_svg?:string|null;groups:{name:string;count:number;atoms:number[];svg:string}[];stereo_svg:string;stereo:string[];inchi:string;inchikey:string}
-export interface ImageAttachment {name:string;mime:'image/png';data:string;dataUrl?:string}
+export interface ImageAttachment {name:string;mime:'image/png'|'image/jpeg'|'image/webp';data:string;dataUrl?:string}
 export interface UserContent {command?:string|null;text:string;images:ImageAttachment[]}
 export interface Message {id:string;role:'user'|'assistant';content:string|UserContent|Block[];response_style?:'balanced'|'concise'|'tutor'|'mechanism';follow_ups?:string[];draft?:string}
 export interface Conversation {id:string;title:string;updated:string;pinned?:boolean;archived?:boolean;snippet?:string}

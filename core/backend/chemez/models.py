@@ -94,7 +94,7 @@ class Answer(StrictModel):
 
 class ImageAttachment(StrictModel):
     name: str = Field(default='Image', min_length=1, max_length=255)
-    mime: Literal['image/png'] = 'image/png'
+    mime: Literal['image/png', 'image/jpeg', 'image/webp'] = 'image/png'
     data: str = Field(min_length=1, max_length=8_000_000, pattern=r'^[A-Za-z0-9+/]+={0,2}$')
 
 class ChatRequest(StrictModel):

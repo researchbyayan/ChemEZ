@@ -1,8 +1,8 @@
-// publik.cjs — Sign in with publik, usage counting, and publik API as one provider option.
+// publik.cjs — Sign in with Publik, usage counting, and publik API as one provider option.
 // CommonJS port of the reference module at https://publikhq.com/sdk/publik.ts.md (Electron main process only;
 // the install key never reaches the renderer). At start-up, before the app's own screens: `await ensureSignedIn(ui)`.
 //   1. loads or provisions this computer's publik key (POST /api/v1/installs);
-//   2. shows Sign in with publik until GET /api/v1/wallet says "claimed". The sign-in runs inside the app;
+//   2. shows Sign in with Publik until GET /api/v1/wallet says "claimed". The sign-in runs inside the app;
 //   3. uses the publik account for AI, with no pay screen (setChoice() changes it);
 //   4. starts usage counting: app_opened now, active_session every 30 minutes (POST /api/v1/telemetry).
 // On a 402: `await offerPlan(ui, body)`.
@@ -89,12 +89,12 @@ async function provision() {
       return c;
     }
     if (res.status === 200 || body.error?.type === 'install_revoked') { installId = randomUUID(); continue; }
-    throw new Error(body.error?.message ?? `publik could not set up this computer (${res.status}).`);
+    throw new Error(body.error?.message ?? `Publik could not set up this computer (${res.status}).`);
   }
-  throw new Error('publik could not set up this computer.');
+  throw new Error('Publik could not set up this computer.');
 }
 
-/** GET /api/v1/wallet. 401: the key is gone (null wallet). Throws when publik is not reachable. */
+/** GET /api/v1/wallet. 401: the key is gone (null wallet). Throws when Publik is not reachable. */
 async function readWallet(key) {
   const res = await fetch(`${ORIGIN}/api/v1/wallet`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15_000) });
   const b = await res.json().catch(() => ({}));
@@ -104,14 +104,14 @@ async function readWallet(key) {
 
 /** The words of the gate. The same in every publik module. */
 function gateScreen(id, w, note = null, message, browser = false) {
-  if (id === 'unreachable') return { id, title: 'Sign in with publik', body: message ?? 'publik is not reachable. Check your connection.', note, buttons: [{ action: 'retry', label: 'Retry' }] };
-  if (id === 'sign_in') return { id, title: 'Sign in with publik', note, buttons: [{ action: 'sign_in', label: 'Sign in with publik' }],
-    body: browser ? 'This app uses your publik account. Click Sign in with publik, then sign in in your browser. This window continues when you are signed in.'
-      : 'This app uses your publik account. Click Sign in with publik and sign in here. No browser opens.' };
-  const who = w?.account?.handle ? `You are signed in as @${w.account.handle}.` : 'You are signed in to publik.';
+  if (id === 'unreachable') return { id, title: 'Sign in with Publik', body: message ?? 'Publik is not reachable. Check your connection.', note, buttons: [{ action: 'retry', label: 'Retry' }] };
+  if (id === 'sign_in') return { id, title: 'Sign in with Publik', note, buttons: [{ action: 'sign_in', label: 'Sign in with Publik' }],
+    body: browser ? 'This app uses your publik account. Click Sign in with Publik, then sign in in your browser. This window continues when you are signed in.'
+      : 'This app uses your publik account. Click Sign in with Publik and sign in here. No browser opens.' };
+  const who = w?.account?.handle ? `You are signed in as @${w.account.handle}.` : 'You are signed in to Publik.';
   if (!w || (w.plan.kind === 'none' && w.balance_micros === 0)) return { id, title: 'Choose how to pay for AI', note,
-    body: `${who} This app uses AI. Get a publik plan, or use your own key.`, buttons: [{ action: 'get_plan', label: 'Get a plan' }, { action: 'own_key', label: 'Use my own key' }] };
-  const what = w.plan.kind === 'plan' ? `Your plan: ${w.plan.label ?? 'publik'}.` : 'You have publik use ready.';
+    body: `${who} This app uses AI. Get a Publik plan, or use your own key.`, buttons: [{ action: 'get_plan', label: 'Get a plan' }, { action: 'own_key', label: 'Use my own key' }] };
+  const what = w.plan.kind === 'plan' ? `Your plan: ${w.plan.label ?? 'publik'}.` : 'You have Publik use ready.';
   return { id, title: 'Connect your plan', note, body: `${who} ${what} Connect it to use AI in this app, or use your own key.`,
     buttons: [{ action: 'connect', label: 'Connect your plan' }, { action: 'own_key', label: 'Use my own key' }] };
 }
@@ -159,7 +159,7 @@ async function ensureSignedIn(ui) {
       const embed = w.embed_url ?? c.embed_url ?? claim?.replace('/claim/', '/embed/claim/');
       if (a === 'sign_in' && ui.signIn) { if (embed) await ui.signIn(embed); }
       else if (a === 'sign_in') { ui.openUrl?.(claim ?? `${ORIGIN}/wallet`); signNote = 'Waiting for you to sign in in your browser.'; signPoll = true; }
-      if (a === 'timeout') { signNote = 'No sign-in after 10 minutes. Click Sign in with publik to try again.'; signPoll = false; }
+      if (a === 'timeout') { signNote = 'No sign-in after 10 minutes. Click Sign in with Publik to try again.'; signPoll = false; }
       continue;
     }
     let choice = USES_AI ? readCredential()?.choice ?? null : null;
@@ -177,7 +177,7 @@ async function selfTest() {
     return `publik self-test: ok ${APP_SLUG} ${APP_VERSION}`;
   } catch (e) {
     const offline = e instanceof TypeError || (e instanceof Error && /abort|timeout/i.test(e.name));
-    return `publik self-test: failed: ${offline ? 'publik is not reachable. Check your connection.' : e instanceof Error ? e.message : String(e)}`;
+    return `publik self-test: failed: ${offline ? 'Publik is not reachable. Check your connection.' : e instanceof Error ? e.message : String(e)}`;
   }
 }
 
@@ -235,7 +235,7 @@ function publikPage(url, path) {
 function insideUrlOf(e) { return publikPage(e?.plan_embed_url, '/embed/plan/') ?? publikPage(e?.embed_url, '/embed/claim/'); }
 function topUpUrlFrom402(body) {
   const e = body?.error;
-  return { message: e?.message ?? 'Not enough publik API balance.', url: e?.top_up_url ?? null, insideUrl: insideUrlOf(e) };
+  return { message: e?.message ?? 'Not enough Publik API balance.', url: e?.top_up_url ?? null, insideUrl: insideUrlOf(e) };
 }
 /** The "choose" screen, for a 402 (pass its body) or a setting (no body). */
 async function offerPlan(ui, body) {

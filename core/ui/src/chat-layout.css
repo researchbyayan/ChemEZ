@@ -890,3 +890,38 @@ textarea::selection,input::selection{background:#2f8f5cb3;color:#ffffff}
 .structure-panel,.structure-panel>header,.structure-panel .library-close{-webkit-app-region:no-drag}
 :root .app-shell .structure-panel .library-close{position:relative;z-index:1;width:36px;height:36px;min-width:36px;min-height:36px;padding:0!important;display:grid;place-items:center;pointer-events:auto;border-radius:50%}
 .structure-panel .library-close>i{pointer-events:none}
+
+.sign-in-dialog .level-note:empty{display:none}
+.sign-in-family{margin-top:24px;padding-top:18px;border-top:1px solid #ffffff10;display:flex;justify-content:center}
+.sign-in-family>a{display:inline-flex;align-items:center;gap:9px;color:var(--muted);font-size:12px;text-decoration:none;opacity:.78}
+.sign-in-family>a:hover{opacity:1}
+.labez-wordmark{display:inline-flex;align-items:center;gap:1px;height:20px}
+.labez-wordmark img{display:block;width:auto;height:20px;object-fit:contain}
+.sidebar-collapsed .account-entry span{display:none}
+
+/* Sign-in has its own narrow, vertically spaced layout. */
+:root .app-shell .utility-dialog.sign-in-dialog,.utility-dialog.sign-in-dialog{
+  width:min(400px,calc(100vw - 32px))!important;
+  padding:32px 28px 24px!important;
+  border-radius:22px!important;
+  background:linear-gradient(155deg,#202824 0%,#171a19 46%,#181a19 100%)!important;
+}
+.sign-in-dialog .utility-dialog-header{justify-content:center;margin:8px 0 10px}
+.sign-in-dialog .utility-dialog-header h2{font-size:24px!important;letter-spacing:-.8px}
+.sign-in-dialog .utility-dialog-header .icon-action{position:absolute;right:15px;top:15px}
+.sign-in-dialog .level-intro{text-align:center;margin:0 0 30px;color:#aab8af}
+.sign-in-dialog .sign-in-options{gap:12px}
+:root .app-shell .utility-dialog.sign-in-dialog .level-option,.sign-in-dialog .level-option{
+  grid-template-columns:32px 1fr;column-gap:13px;row-gap:3px;
+  min-height:78px;padding:16px!important;border-radius:15px;
+}
+.sign-in-dialog .level-option:first-child{border-color:#85dba74d!important;background:#8be0a40a!important}
+.sign-in-dialog .level-name{font-size:14px;font-weight:600}
+.sign-in-dialog .level-blurb{font-size:11.5px;line-height:1.45}
+.sign-in-dialog .publik-mark{width:20px;height:24px;vertical-align:middle}
+.sign-in-dialog .google-mark{grid-row:1 / span 2;width:25px;height:25px;justify-self:center}
+.sign-in-dialog .sign-in-family{margin-top:32px;padding-top:20px}
+
+.sign-in-dialog .sign-in-family>a{gap:7px;font-size:11px;line-height:1}
+.sign-in-dialog .labez-wordmark{height:16px;gap:0}
+.sign-in-dialog .labez-wordmark img{height:16px;width:auto}

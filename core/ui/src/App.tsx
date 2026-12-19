@@ -9,7 +9,7 @@ import {Dialog} from './Dialog';
 import {COMMAND_NAMES,COMMAND_PLACEHOLDERS,commandQuery,removeCommandQuery} from './commands';
 import {UserMessage,splitReply,plainQuote} from './UserMessage';
 import {RenderBoundary} from './RenderBoundary';
-import {imageDimensions,MAX_IMAGE_BYTES,MAX_IMAGE_EDGE} from '../../shared/image-input.mjs';
+import {prepareImage,attachmentFile} from './prepareImage';
 const AnswerBlocks=lazy(()=>import('./Blocks').then(module=>({default:module.AnswerBlocks})));
 const About=lazy(()=>import('./About'));
 const Settings=lazy(()=>import('./Settings').then(module=>({default:module.Settings})));
@@ -190,9 +190,10 @@ export default function App(){
   useEffect(()=>{try{localStorage.setItem('chemez-glass-effects',glassMode);}catch{/* per session */}document.documentElement.dataset.glass=glassMode;},[glassMode]);
   const [levelOpen,setLevelOpen]=useState(()=>storedLevel()===null);
   // Sign-in comes first; browsers and test mocks without the bridge call count as signed in.
-  const [signIn,setSignIn]=useState<{googleReady:boolean}|null>(null);
-  useEffect(()=>{void window.chemez.account?.().then(account=>{if(!account.method)setSignIn({googleReady:account.google_ready});},()=>{});},[]);
-  const signedIn=(state?:ConfigState)=>{setSignIn(null);if(state)setConfig(state);if(storedLevel()!==null&&!(state?.ready??state?.has_key))setSettings(true);};
+  const [googleReady,setGoogleReady]=useState(false);
+  const [signIn,setSignIn]=useState<{googleReady:boolean;canClose?:boolean;error?:string}|null>(null);
+  useEffect(()=>{let active=true;void window.chemez.account?.().then(account=>{if(!active)return;setGoogleReady(account.google_ready);if(!account.method)setSignIn({googleReady:account.google_ready});},()=>{if(active)setSignIn({googleReady:false,error:'Your sign-in could not be checked. Try signing in again.'});});return()=>{active=false;};},[]);
+  const signedIn=(state?:ConfigState)=>{newChat();setConversations([]);void refresh().catch(e=>setError(errorMessage(e)));setSignIn(null);if(state)setConfig(state);if(storedLevel()!==null&&!(state?.ready??state?.has_key))setSettings(true);};
   const chooseLevel=(value:Level)=>{const firstRun=level===null;setLevel(value);saveLevel(value);setLevelOpen(false);if(firstRun&&!(config.ready??config.has_key))setSettings(true);};
   // Repaint after big view changes so the transparent window drops stale pixels (ghosted
   // welcome text). Two frames later, once React and the compositor have committed the change.
@@ -213,13 +214,14 @@ export default function App(){
     if(!window.chemez){setError('Open ChemEZ in Electron with npm run dev. The browser preview cannot access desktop services.');return;}
     let active=true;
     const initialActivity=activity.current;
-    const saved=localStorage.getItem('chemez-active-chat');
-    void Promise.all([sharedRead('config',()=>window.chemez.request('getConfig')).then(value=>{if(active)setConfig(value);}),sharedRead('startup-history',()=>window.chemez.request('listConversations')).then(items=>{if(active&&activity.current===initialActivity)setConversations(items);})]).then(async()=>{
-      if(active&&saved&&activity.current===initialActivity){
-        const data=await sharedRead('conversation:'+saved,()=>window.chemez.request('getConversation',saved));
-        if(active&&activity.current===initialActivity){restoreLatest.current=true;cidRef.current=saved;setCid(saved);setMessages(data.messages);}
-      }
-    }).catch(e=>{if(active)setError(errorMessage(e));});
+    void Promise.all([
+      sharedRead('config',()=>window.chemez.request('getConfig')).then(value=>{
+        if(active)setConfig(value);
+      }),
+      sharedRead('startup-history',()=>window.chemez.request('listConversations')).then(items=>{
+        if(active && activity.current===initialActivity)setConversations(items);
+      })
+    ]).catch(e=>{if(active)setError(errorMessage(e));});
     const unsubscribe=window.chemez.onEvent(event=>{
       if(!active)return;
       if(event.type==='start'){
@@ -248,7 +250,6 @@ export default function App(){
     });
     return()=>{active=false;unsubscribe();};
   },[refresh]);
-  useEffect(()=>{if(cid)localStorage.setItem('chemez-active-chat',cid);else localStorage.removeItem('chemez-active-chat');},[cid]);
   // Restore the latest saved turn, including lazy diagrams, until the user takes control.
   useEffect(()=>{
     if(!restoreLatest.current)return;
@@ -304,7 +305,7 @@ export default function App(){
   function newChat(){setReplyTarget(null);activity.current++;setSearch('');setArchived(false);setSearchOpen(false);setEditing(null);setChatMenu(null);const draft=drafts.current.get('new');cidRef.current=null;setCid(null);setMessages([]);setError('');setInput(draft?.text||'');setImages(draft?.images||[]);composer.current?.focus();}
   async function pickImage(){
     if(images.length>=4){setError('You can attach up to four images.');return;}
-    try{const image=await window.chemez.pickImage();if(image){setImages(items=>[...items,image]);setError('');composer.current?.focus();}}catch(e){setError(errorMessage(e));}
+    try{const picked=await window.chemez.pickImage();if(picked){const image=await prepareImage(attachmentFile(picked));setImages(items=>[...items,image]);setError('');composer.current?.focus();}}catch(e){setError(errorMessage(e));}
   }
   async function intakeFiles(files:File[]){
     if(busy)return;
@@ -312,18 +313,7 @@ export default function App(){
     try{
       const attachments:ImageAttachment[]=[];
       for(const file of files){
-        if(!['image/png','image/jpeg','image/webp'].includes(file.type))throw new Error('Use PNG, JPEG or WebP images.');
-        if(file.size>MAX_IMAGE_BYTES)throw new Error('Choose an image smaller than 15 MB.');
-        const dimensions=imageDimensions(await file.arrayBuffer());
-        const resize=Math.min(1,MAX_IMAGE_EDGE/Math.max(dimensions.width,dimensions.height));
-        const bitmap=await createImageBitmap(file,{resizeWidth:Math.max(1,Math.round(dimensions.width*resize)),resizeHeight:Math.max(1,Math.round(dimensions.height*resize)),resizeQuality:'high'});
-        const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));
-        const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
-        const context=canvas.getContext('2d');if(!context){bitmap.close();throw new Error('Image processing is unavailable.');}
-        context.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
-        const dataUrl=canvas.toDataURL('image/png');const data=dataUrl.split(',')[1];
-        if(data.length>8_000_000)throw new Error('The processed image is too large. Try a smaller image.');
-        attachments.push({name:file.name||'Pasted image.png',mime:'image/png',data,dataUrl});
+        attachments.push(await prepareImage(file));
       }
       setImages(items=>[...items,...attachments].slice(0,4));setError('');composer.current?.focus();
     }catch(e){setError(errorMessage(e));}
@@ -386,6 +376,7 @@ export default function App(){
         </nav>
         <button className="navigation-action" aria-pressed={archived} onClick={()=>{setArchived(!archived);setSearch('');setChatMenu(null);}}><i className="fas fa-archive" aria-hidden="true"/><span>{archived?'Back to chats':'Archived chats'}</span></button>
         <button className="navigation-action" onClick={()=>setHelp(true)} title="Keyboard shortcuts"><i className="far fa-keyboard" aria-hidden="true"/><span>Keyboard shortcuts</span></button>
+        <button className="navigation-action account-entry" aria-label="Account" title="Sign in or create an account" onClick={()=>setSignIn({googleReady,canClose:true})}><i className="far fa-user-circle" aria-hidden="true"/><span>Account</span></button>
         <button className="appearance-trigger" aria-label="Settings" title="Settings" onClick={()=>setAppearance(true)}><i className="fas fa-cog" aria-hidden="true"/><span>Settings</span></button>
 
       </aside>
@@ -418,7 +409,7 @@ export default function App(){
                     {message.draft&&!(message.content as Block[]).length&&<TypedText text={message.draft}/>}
                     {(message.content as Block[]).length>0&&<AnswerBlocks blocks={(message.content as Block[]).map(block=>block.type==='error'?{...block,text:errorMessage(block.text)}:block)} onChoice={choose}/>}
                   </div></Suspense></RenderBoundary>
-                  {!busy&&(message.content as Block[]).length>0&&(message.content as Block[]).every(block=>block.type==='error')&&<div className="error-actions">{(message.content as Block[]).some(block=>block.type==='error'&&/publik use has run out/.test(block.text))&&window.chemez.publikPlan&&<button onClick={()=>{void window.chemez.publikPlan?.().then(r=>{if(r.choice==='own_key')setSettings(true);});}}>Get a plan</button>}<button onClick={()=>setSettings(true)}>Model settings</button><button onClick={()=>{const previous=messages.slice(0,messageIndex).reverse().find(m=>m.role==='user');if(previous)editQuestion(previous);}}>Edit question</button><button onClick={()=>retryAnswer(messageIndex)}><i className="fas fa-redo" aria-hidden="true"/>Retry answer</button></div>}
+                  {!busy&&(message.content as Block[]).length>0&&(message.content as Block[]).every(block=>block.type==='error')&&<div className="error-actions">{(message.content as Block[]).some(block=>block.type==='error'&&/publik use has run out/i.test(block.text))&&window.chemez.publikPlan&&<button onClick={()=>{void window.chemez.publikPlan?.().then(r=>{if(r.choice==='own_key')setSettings(true);});}}>Get a plan</button>}<button onClick={()=>setSettings(true)}>Model settings</button><button onClick={()=>{const previous=messages.slice(0,messageIndex).reverse().find(m=>m.role==='user');if(previous)editQuestion(previous);}}>Edit question</button><button onClick={()=>retryAnswer(messageIndex)}><i className="fas fa-redo" aria-hidden="true"/>Retry answer</button></div>}
                   {(message.content as Block[]).some(block=>block.type!=='error')&&<div className="answer-actions"><button type="button" aria-label="Reply to this answer" title="Reply" onClick={()=>replyTo(message)}><i className="fas fa-reply" aria-hidden="true"/></button><button className="copy-answer" aria-label="Copy answer" title={copied===message.id?'Copied':'Copy answer'} onClick={()=>void copy(message)}><i className={'far '+(copied===message.id?'fas fa-check':'fa-copy')} aria-hidden="true"/></button>{!busy&&<button aria-label="Retry answer" title="Generate another answer" onClick={()=>retryAnswer(messageIndex)}><i className="fas fa-redo" aria-hidden="true"/></button>}{message.response_style&&<span className="answer-mode" title="Answer style for this reply">{{balanced:'Explain',concise:'Quick answer',tutor:'Step-by-step',mechanism:'Mechanism'}[message.response_style]}</span>}<References blocks={message.content as Block[]}/></div>}
                 </>}
                 {message.id==='pending-assistant'&&busy&&<p className="answer-status" role="status">{status||'Working…'}</p>}
@@ -476,7 +467,7 @@ export default function App(){
       {renaming&&<Dialog title="Rename conversation" onClose={()=>setRenaming(null)}><form className="rename-form" onSubmit={event=>{event.preventDefault();void updateChat(renaming,renameTitle.trim());}}><input autoFocus aria-label="Conversation name" maxLength={80} value={renameTitle} onChange={event=>setRenameTitle(event.target.value)}/><div><button type="button" onClick={()=>setRenaming(null)}>Cancel</button><button type="submit" disabled={!renameTitle.trim()}>Save</button></div></form></Dialog>}
       {deleting&&<Dialog title="Delete chat?" className="confirm-dialog" onClose={()=>setDeleting(null)}><p className="confirm-text">“{deleting.title}” and its saved diagrams will be removed from this Mac. This can’t be undone.</p><div className="confirm-actions"><button type="button" autoFocus onClick={()=>setDeleting(null)}>Cancel</button><button type="button" className="danger" onClick={()=>void remove(deleting.id)}>Delete</button></div></Dialog>}
       {searchOpen&&<Dialog title="Search chats" className="search-dialog" onClose={()=>{setSearchOpen(false);setSearch('');}}><label className="search-field"><i className="fas fa-search" aria-hidden="true"/><input autoFocus aria-label="Search messages and structures" maxLength={200} placeholder="Find explanations, molecules, or SMILES…" value={search} onChange={event=>setSearch(event.target.value)}/></label><p className="muted">Search includes messages, structures and archived conversations.</p><div className="search-results" aria-busy={searching}>{searchError?<p role="alert">{searchError}</p>:searching?<p role="status">Searching…</p>:search.trim()&&results.length===0?<p>No matching messages.</p>:(search.trim()?results:conversations.slice(0,12)).map(chat=><button key={chat.id} disabled={busy} onClick={()=>void open(chat.id)}><i className={'fas '+(chat.archived?'fa-archive':'fa-comment-alt')} aria-hidden="true"/><span><strong>{chat.title}</strong><small>{chat.snippet||new Date(chat.updated).toLocaleDateString()}</small></span>{chat.archived&&<em>Archived</em>}</button>)}</div></Dialog>}
-      {signIn&&<SignIn googleReady={signIn.googleReady} onDone={signedIn}/>}
+      {signIn&&<SignIn googleReady={signIn.googleReady} onDone={signedIn} initialError={signIn.error} onClose={signIn.canClose?()=>setSignIn(null):undefined}/>}
       {levelOpen&&!signIn&&<LevelChooser current={level} onChoose={chooseLevel} onClose={()=>{if(!level)chooseLevel('undergraduate');else setLevelOpen(false);}}/>}
       {help&&<Dialog title="Keyboard shortcuts" onClose={()=>setHelp(false)}><dl className="shortcut-list">{[['Search all chats','⌘ / Ctrl + K'],['New conversation','⌘ / Ctrl + Shift + O'],['Keyboard shortcuts','⌘ / Ctrl + /'],['Send question','Enter'],['New line','Shift + Enter'],['Edit last question','↑ in an empty composer'],['Close a dialog or menu','Esc']].map(([action,key])=><div key={action}><dt>{action}</dt><dd><kbd>{key}</kbd></dd></div>)}</dl><p className="muted">Paste or drop PNG, JPEG and WebP images into the composer.</p></Dialog>}
       {preview&&<Dialog title="Image preview" className="image-dialog" onClose={()=>setPreview(null)}><div className="image-viewer"><img style={{width:`${zoom}%`}} src={preview.dataUrl||`data:${preview.mime};base64,${preview.data}`} alt="Attached image"/></div><label className="zoom-control">Zoom <input type="range" aria-label="Image zoom" min="50" max="200" step="10" value={zoom} onChange={event=>setZoom(Number(event.target.value))}/><span>{zoom}%</span></label></Dialog>}

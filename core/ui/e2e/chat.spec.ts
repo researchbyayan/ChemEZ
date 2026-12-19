@@ -731,7 +731,7 @@ test('API window: publik card shows usage as a percentage, never money',async({p
     w.chemez.publikUse=async(use:boolean)=>{w.usedPublik.push(use);return {config:null,has_key:false,warning:''};};});
   await page.goto('/');
   await page.getByRole('button',{name:/Model settings/}).click();
-  await page.getByRole('radio',{name:/publik/}).click();
+  await page.getByRole('radio',{name:/publik/i}).click();
   await expect(page.locator('.api-settings')).toContainText('used 42% of your Starter plan');
   await expect(page.getByLabel('API key',{exact:true})).toHaveCount(0);
   await expect(page.locator('.api-settings')).not.toContainText('$');
@@ -752,8 +752,51 @@ test('sign-in comes first, offers Google and publik, and cannot be skipped',asyn
   await dialog.getByRole('button',{name:/Continue with Google/}).click();
   await expect(dialog.getByRole('status')).toContainText('isn’t available yet');
   await dialog.screenshot({path:'test-results/sign-in.png'});
-  await dialog.getByRole('button',{name:/Sign in with publik/}).click();
+  await dialog.getByRole('button',{name:/Sign in with Publik/}).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('dialog',{name:'Welcome to ChemEZ'})).toBeVisible();
   expect(await page.evaluate(()=>(window as unknown as {signIns:string[]}).signIns)).toEqual(['google','publik']);
+});
+
+test('WebP intake retains readable dimensions, alpha and smaller synthetic screenshot payloads',async({page})=>{
+  await mockDesktop(page);await page.goto('/');
+  const report=await page.evaluate(async()=>{
+    const modulePath='/src/prepareImage.ts';const {prepareImage}=await import(/* @vite-ignore */ modulePath);
+    const canvas=document.createElement('canvas');canvas.width=1400;canvas.height=900;
+    const context=canvas.getContext('2d')!;
+    const gradient=context.createLinearGradient(0,0,1400,900);gradient.addColorStop(0,'#eef6ff');gradient.addColorStop(1,'#d2e8d9');context.fillStyle=gradient;context.fillRect(0,0,1400,900);
+    context.fillStyle='#172a20';context.font='24px sans-serif';
+    for(let y=60;y<850;y+=42)context.fillText('Chemistry: C6H6 + Br2, FeBr3. Explain the electron movement.',40,y);
+    context.clearRect(0,0,8,8);
+    const original=await new Promise<Blob>(resolve=>canvas.toBlob(value=>resolve(value!),'image/png'));
+    const started=performance.now();const image=await prepareImage(new File([original],'synthetic-question.png',{type:'image/png'}));const duration=performance.now()-started;
+    const bytes=Uint8Array.from(atob(image.data),value=>value.charCodeAt(0));
+    const decoded=await createImageBitmap(new Blob([bytes],{type:image.mime}));
+    const output=document.createElement('canvas');output.width=decoded.width;output.height=decoded.height;const out=output.getContext('2d')!;out.drawImage(decoded,0,0);decoded.close();
+    const alpha=out.getImageData(0,0,1,1).data[3];
+    const preview=document.createElement('img');preview.src=image.dataUrl;preview.alt='Synthetic compressed chemistry question';preview.style.cssText='position:fixed;left:10px;top:10px;z-index:99999;width:1000px;max-width:calc(100vw - 20px);background:white';document.body.appendChild(preview);
+    return {input_bytes:original.size,output_bytes:bytes.length,mime:image.mime,width:output.width,height:output.height,alpha,prepare_ms:Math.round(duration*10)/10};
+  });
+  expect(report.mime).toBe('image/webp');expect(report.width).toBe(1400);expect(report.height).toBe(900);expect(report.alpha).toBe(0);expect(report.output_bytes).toBeLessThan(report.input_bytes);
+  const {mkdir,writeFile}=await import('node:fs/promises');await mkdir('tmp',{recursive:true});await writeFile('tmp/phase3-images.json',JSON.stringify(report,null,2)+'\n');
+  await page.screenshot({path:'tmp/phase3-image-preview.png'});
+});
+
+test('Account reopens sign-in and shows the local LabEZ wordmark at the bottom',async({page})=>{
+  await mockDesktop(page);await page.addInitScript(()=>{const bridge=window.chemez;bridge.account=async()=>({method:'publik',google_ready:false});});
+  await page.goto('/');await page.getByRole('button',{name:'Account',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Sign in to ChemEZ',exact:true});await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('Sign in or create an account to get started.')).toBeVisible();
+  const family=dialog.getByRole('link',{name:'Part of LabEZ',exact:true});await expect(family).toBeVisible();
+  const images=family.locator('img');await expect(images).toHaveCount(2);
+  await expect.poll(()=>images.evaluateAll(nodes=>nodes.every(node=>(node as HTMLImageElement).complete&&(node as HTMLImageElement).naturalWidth>0))).toBe(true);
+  await dialog.screenshot({path:'tmp/sign-in-labez.png'});
+  await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);
+});
+
+test('a failed account check shows sign-in instead of silently bypassing it',async({page})=>{
+  await mockDesktop(page);await page.addInitScript(()=>{window.chemez.account=async()=>{throw new Error('unavailable');};});
+  await page.goto('/');const dialog=page.getByRole('dialog',{name:'Sign in to ChemEZ',exact:true});
+  await expect(dialog).toBeVisible();await expect(dialog.getByRole('status')).toContainText('could not be checked');
+  await page.keyboard.press('Escape');await expect(dialog).toBeVisible();
 });
