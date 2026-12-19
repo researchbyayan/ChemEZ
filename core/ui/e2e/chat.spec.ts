@@ -141,6 +141,7 @@ test('drafts survive navigation and images have accessible zoom previews',async(
   const input=page.getByRole('textbox',{name:'Chemistry question'});
   await page.locator('.composer-area').hover(); // Reveal proximity-driven controls before interacting with them.
   await page.locator('.composer-area').hover();await page.getByRole('button',{name:'Chat tools',exact:true}).click();await page.getByRole('menuitem',{name:/Add image/}).click();
+  await expect(page.getByRole('button',{name:'Remove image 1'})).toBeVisible();
   await input.fill('Draw ethanol');await input.press('Enter');
   await expect(page.getByRole('button',{name:'Copy answer',exact:true})).toBeVisible();
   await input.fill('Keep this follow-up');
