@@ -2,7 +2,15 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('chemez', {
   platform: process.platform,
   account: () => ipcRenderer.invoke('chemez:account'),
-  signIn: method => ipcRenderer.invoke('chemez:sign-in', method),
+  signIn: (method, credentials) => ipcRenderer.invoke('chemez:sign-in', method, credentials),
+  resetPassword: email => ipcRenderer.invoke('chemez:auth-reset-password', email),
+  sendVerificationEmail: email => ipcRenderer.invoke('chemez:auth-verify-email', email),
+  signOut: () => ipcRenderer.invoke('chemez:sign-out'),
+  exportData: () => ipcRenderer.invoke('chemez:export-data'),
+  deleteAllChats: () => ipcRenderer.invoke('chemez:delete-all-chats'),
+  deleteAccount: confirmText => ipcRenderer.invoke('chemez:delete-account', confirmText),
+  getProfile: () => ipcRenderer.invoke('chemez:profile-get'),
+  saveProfile: profile => ipcRenderer.invoke('chemez:profile-save', profile),
   publikPlan: () => ipcRenderer.invoke('chemez:publik-plan'),
   publikStatus: () => ipcRenderer.invoke('chemez:publik-status'),
   publikUse: (use) => ipcRenderer.invoke('chemez:publik-use', !!use),
@@ -23,6 +31,14 @@ contextBridge.exposeInMainWorld('chemez', {
   cancel: () => ipcRenderer.invoke('chemez:cancel'),
   appearance: () => ipcRenderer.invoke('chemez:appearance'),
   windowAction: action => ipcRenderer.invoke('chemez:window', action),
+  zoom: action => ipcRenderer.invoke('chemez:zoom', action),
+  whisperStatus: () => ipcRenderer.invoke('chemez:whisper-status'),
+  transcribe: wavBase64 => ipcRenderer.invoke('chemez:transcribe', wavBase64),
+  onShellAction: (callback) => {
+    const listener = (_event, value) => callback(value);
+    ipcRenderer.on('chemez:shell-action', listener);
+    return () => ipcRenderer.removeListener('chemez:shell-action', listener);
+  },
   pickImage: () => ipcRenderer.invoke('chemez:pick-image'),
   saveImage: (payload) => ipcRenderer.invoke('chemez:save-image', payload),
   saveText: text => ipcRenderer.invoke('chemez:save-text', text),

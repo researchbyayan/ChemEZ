@@ -28,7 +28,13 @@ async function verify(token) {
   const claims = JSON.parse(Buffer.from(payload,'base64url'));
   if (!claims.sub || !Number.isFinite(claims.exp) || claims.exp*1000<=Date.now()) throw Error('Session expired');
   if (claims.iss && claims.iss !== issuerOrigin && claims.iss !== issuer) throw Error('Invalid issuer');
-  return {subject:claims.sub,expires:claims.exp*1000,token};
+  return {
+    subject:claims.sub,
+    expires:claims.exp*1000,
+    token,
+    ...(typeof claims.email==='string'?{email:claims.email}:{}),
+    ...(typeof claims.name==='string'?{name:claims.name}:{}),
+  };
 }
 async function googleSignIn(open, mode = 'google') {
   const script = await readFile(path.join(__dirname,'../dist/auth/google.js'));
@@ -65,4 +71,106 @@ async function googleSignIn(open, mode = 'google') {
     });
   });
 }
-module.exports={googleSignIn};
+async function requestPasswordReset(email) {
+  const cleanEmail = typeof email === 'string' ? email.trim() : '';
+  if (!cleanEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)) {
+    throw Error('Enter a valid email address.');
+  }
+  const res = await fetch(issuer + '/request-password-reset', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: cleanEmail, redirectTo: issuer + '/reset-password' }),
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw Error(body?.message || body?.error?.message || 'Could not send reset email. Try again.');
+  }
+  return { ok: true, message: `If an account exists for ${cleanEmail}, we sent a link to set or reset your password.` };
+}
+async function sendVerificationEmail(email) {
+  const cleanEmail = typeof email === 'string' ? email.trim() : '';
+  if (!cleanEmail || !/^[^@\s]+\@[^@\s]+\.[^@\s]+$/.test(cleanEmail)) {
+    throw Error('Enter a valid email address.');
+  }
+  const res = await fetch(issuer + '/send-verification-email', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: cleanEmail }),
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw Error(body?.message || body?.error?.message || 'Could not send confirmation email. Try again.');
+  }
+  return { ok: true, message: `Confirmation email sent to ${cleanEmail}. Check your inbox and spam folder.` };
+}
+async function emailSignIn({email, password, mode}) {
+  const cleanEmail = typeof email === 'string' ? email.trim() : '';
+  if (!cleanEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)) {
+    throw Error('Enter a valid email address.');
+  }
+  if (typeof password !== 'string' || password.length < 8) {
+    throw Error('Password must be at least 8 characters.');
+  }
+  const endpoint = mode === 'signup' ? '/sign-up/email' : '/sign-in/email';
+  const payload = mode === 'signup'
+    ? { email: cleanEmail, password, name: cleanEmail.split('@')[0] }
+    : { email: cleanEmail, password };
+  const res = await fetch(issuer + endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(12000),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const code = String(body?.code || body?.error?.code || '').toUpperCase();
+    const rawMsg = body?.message || body?.error?.message || '';
+    if (res.status === 403 || /VERIF/.test(code) || /verify.*email|email.*not.*verified/i.test(rawMsg)) {
+      const err = Error('Please confirm your email address first. Check your inbox or click "Resend confirmation email".');
+      err.code = 'EMAIL_NOT_VERIFIED';
+      throw err;
+    }
+    if (mode === 'login' && (res.status === 401 || /INVALID_EMAIL_OR_PASSWORD|CREDENTIAL|PASSWORD/.test(code))) {
+      const err = Error('Incorrect password. If you signed up with Google, no password has been set yet. Select "Forgot or set password?" below.');
+      err.code = 'PASSWORD_UNAVAILABLE_OR_WRONG';
+      throw err;
+    }
+    if (mode === 'signup' && (/USER_ALREADY_EXISTS/i.test(code) || /already exists/i.test(rawMsg))) {
+      const err = Error('An account with this email already exists. Log in instead, or click "Forgot or set password?" if you signed up with Google.');
+      err.code = 'ACCOUNT_EXISTS';
+      throw err;
+    }
+    throw Error(rawMsg || (mode === 'signup' ? 'Could not create your account.' : 'Wrong email or password.'));
+  }
+  const rawCookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+  const cookieHeader = rawCookies.map(c => c.split(';')[0]).filter(Boolean).join('; ');
+  const tokenRes = await fetch(issuer + '/token', {
+    headers: cookieHeader ? { Cookie: cookieHeader } : {},
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(8000),
+  });
+  const tokenBody = await tokenRes.json().catch(() => ({}));
+  const token = tokenBody?.token || body?.token;
+  if (!token) {
+    if (mode === 'signup') {
+      const err = Error(`Account created! Check ${cleanEmail} to confirm your email, then log in.`);
+      err.code = 'VERIFY_EMAIL';
+      throw err;
+    }
+    throw Error('Could not start your session. Try again.');
+  }
+  const verified = await verify(token);
+  const userName = typeof body?.user?.name === 'string' && body.user.name.trim() ? body.user.name.trim() : verified.name;
+  const userEmail = typeof body?.user?.email === 'string' && body.user.email.trim() ? body.user.email.trim() : (verified.email || cleanEmail);
+  return { ...verified, ...(userName ? { name: userName } : {}), email: userEmail };
+}
+module.exports={googleSignIn,emailSignIn,requestPasswordReset,sendVerificationEmail,verify};

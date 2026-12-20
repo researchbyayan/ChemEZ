@@ -2,8 +2,37 @@ import {Pool} from 'pg';
 import {attachDatabasePool} from '@neon/functions';
 import {createRemoteJWKSet,jwtVerify} from 'jose';
 import {S3Client,PutObjectCommand,GetObjectCommand} from '@aws-sdk/client-s3';
-import {createHash} from 'node:crypto';
+import {createHash,createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
+
+const KEY_SLOTS=new Set(['chat','vision']);
+const PROVIDER_RE=/^[a-z0-9_-]{2,40}$/;
+function encryptionKey(){
+  const raw=process.env.KEY_ENCRYPTION_SECRET||'';
+  const buf=Buffer.from(raw,'base64');
+  if(buf.length!==32)throw new Error('KEY_ENCRYPTION_SECRET must decode to 32 bytes.');
+  return buf;
+}
+function encryptApiKey(userId,slot,provider,apiKey){
+  const iv=randomBytes(12);
+  const cipher=createCipheriv('aes-256-gcm',encryptionKey(),iv);
+  cipher.setAAD(Buffer.from(`${userId}|${slot}|${provider}`,'utf8'));
+  const encrypted=Buffer.concat([cipher.update(apiKey,'utf8'),cipher.final()]);
+  const tag=cipher.getAuthTag();
+  const ciphertext=Buffer.concat([encrypted,tag]);
+  const last4=apiKey.length>=4?apiKey.slice(-4):apiKey;
+  return {iv,ciphertext,last4};
+}
+function decryptApiKey(userId,slot,provider,iv,ciphertext){
+  const buf=Buffer.from(ciphertext);
+  if(buf.length<16)throw new Error('Corrupt key.');
+  const encrypted=buf.subarray(0,buf.length-16);
+  const tag=buf.subarray(buf.length-16);
+  const decipher=createDecipheriv('aes-256-gcm',encryptionKey(),Buffer.from(iv));
+  decipher.setAAD(Buffer.from(`${userId}|${slot}|${provider}`,'utf8'));
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(encrypted),decipher.final()]).toString('utf8');
+}
 
 const db=new Pool({connectionString:process.env.DATABASE_URL,max:3});
 attachDatabasePool(db);
@@ -51,7 +80,105 @@ export default {async fetch(request){
       owner='user:'+payload.sub;
     }
   } catch {return fail(401);}
-  const id=new URL(request.url).searchParams.get('id');
+  const url=new URL(request.url);
+  if(url.pathname.endsWith('/profile')){
+    const userId=owner.startsWith('user:')?owner.slice(5):owner;
+    if(request.method==='GET'){
+      const p=await db.query('SELECT user_id,name,email,country,birth_year,school,consent_version,consent_at,updates_opt_in FROM shared.profiles WHERE user_id=$1',[userId]);
+      if(!p.rowCount)return fail(404);
+      const a=await db.query('SELECT level FROM shared.app_profiles WHERE user_id=$1 AND app_slug=$2',[userId,'chemez']);
+      return Response.json({...p.rows[0],level:a.rows[0]?.level||'undergraduate'},{headers:{'Cache-Control':'no-store'}});
+    }
+    if(request.method==='PUT'){
+      let body;
+      try{body=await request.json();}catch{return fail(400);}
+      const currentYear=new Date().getUTCFullYear();
+      const name=typeof body?.name==='string'?body.name.trim():'';
+      const email=typeof body?.email==='string'&&body.email.trim()?body.email.trim().slice(0,254):null;
+      const country=typeof body?.country==='string'?body.country.trim().slice(0,60):'';
+      const birthYear=Number(body?.birth_year);
+      const school=typeof body?.school==='string'&&body.school.trim()?body.school.trim().slice(0,160):null;
+      const level=['school','undergraduate','graduate'].includes(body?.level)?body.level:null;
+      const consentVersion=typeof body?.consent_version==='string'?body.consent_version.trim().slice(0,40):'';
+      const consentAt=body?.consent_at&&Number.isFinite(Date.parse(body.consent_at))?new Date(body.consent_at).toISOString():null;
+      const updatesOptIn=!!body?.updates_opt_in;
+      if(!Number.isInteger(birthYear)||birthYear<1900||birthYear>currentYear)return fail(400);
+      if(currentYear-birthYear<13)return new Response(JSON.stringify({error:'ChemEZ is for ages 13 and older.'}),{status:403,headers:{'Content-Type':'application/json'}});
+      if(!name||name.length>120||!country||!level||!consentVersion||!consentAt)return fail(400);
+      await db.query(
+        'INSERT INTO shared.profiles (user_id,name,email,country,birth_year,school,consent_version,consent_at,updates_opt_in) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (user_id) DO UPDATE SET name=excluded.name,email=COALESCE(excluded.email,shared.profiles.email),country=excluded.country,birth_year=excluded.birth_year,school=excluded.school,consent_version=excluded.consent_version,consent_at=excluded.consent_at,updates_opt_in=excluded.updates_opt_in',
+        [userId,name,email,country,birthYear,school,consentVersion,consentAt,updatesOptIn]
+      );
+      await db.query(
+        'INSERT INTO shared.app_profiles (user_id,app_slug,level,updated_at) VALUES ($1,$2,$3,NOW()) ON CONFLICT (user_id,app_slug) DO UPDATE SET level=excluded.level,updated_at=NOW()',
+        [userId,'chemez',level]
+      );
+      return Response.json({ok:true},{headers:{'Cache-Control':'no-store'}});
+    }
+    return fail(405);
+  }
+  if(url.pathname.endsWith('/chats')){
+    if(request.method==='DELETE'){
+      await db.query('DELETE FROM '+table+' WHERE namespace=$1',[owner]);
+      return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
+    }
+    return fail(405);
+  }
+  if(url.pathname.endsWith('/account')){
+    const userId=owner.startsWith('user:')?owner.slice(5):owner;
+    if(request.method==='DELETE'){
+      await db.query('DELETE FROM shared.api_keys WHERE user_id=$1',[userId]);
+      await db.query('DELETE FROM shared.app_profiles WHERE user_id=$1',[userId]);
+      await db.query('DELETE FROM shared.profiles WHERE user_id=$1',[userId]);
+      await db.query('DELETE FROM shared.usage WHERE user_id=$1',[userId]);
+      await db.query('DELETE FROM '+table+' WHERE namespace=$1',[owner]);
+      return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
+    }
+    return fail(405);
+  }
+  if(url.pathname.endsWith('/account/keys')){
+    const userId=owner.startsWith('user:')?owner.slice(5):owner;
+    if(request.method==='DELETE'){
+      await db.query('DELETE FROM shared.api_keys WHERE user_id=$1',[userId]);
+      return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
+    }
+    return fail(405);
+  }
+  const keyMatch=url.pathname.match(/\/keys(?:\/([^/]+)\/([^/]+)(\/reveal)?)?$/);
+  if(keyMatch){
+    const userId=owner.startsWith('user:')?owner.slice(5):owner;
+    const [,slot,provider,reveal]=keyMatch;
+    if(!slot&&request.method==='GET'){
+      const r=await db.query('SELECT slot,provider,last4,updated_at FROM shared.api_keys WHERE user_id=$1 ORDER BY slot,provider',[userId]);
+      return Response.json(r.rows,{headers:{'Cache-Control':'no-store'}});
+    }
+    if(!KEY_SLOTS.has(slot||'')||!PROVIDER_RE.test(provider||''))return fail(400);
+    if(reveal){
+      if(request.method!=='GET')return fail(405);
+      const r=await db.query('SELECT iv,ciphertext FROM shared.api_keys WHERE user_id=$1 AND slot=$2 AND provider=$3',[userId,slot,provider]);
+      if(!r.rowCount)return fail(404);
+      const apiKey=decryptApiKey(userId,slot,provider,r.rows[0].iv,r.rows[0].ciphertext);
+      return Response.json({api_key:apiKey},{headers:{'Cache-Control':'no-store'}});
+    }
+    if(request.method==='PUT'){
+      let body;
+      try{body=await request.json();}catch{return fail(400);}
+      const apiKey=typeof body?.api_key==='string'?body.api_key.trim():'';
+      if(!apiKey||apiKey.length>512)return fail(400);
+      const {iv,ciphertext,last4}=encryptApiKey(userId,slot,provider,apiKey);
+      await db.query(
+        'INSERT INTO shared.api_keys (user_id,slot,provider,iv,ciphertext,last4,updated_at) VALUES ($1,$2,$3,$4,$5,$6,NOW()) ON CONFLICT (user_id,slot,provider) DO UPDATE SET iv=excluded.iv,ciphertext=excluded.ciphertext,last4=excluded.last4,updated_at=NOW()',
+        [userId,slot,provider,iv,ciphertext,last4]
+      );
+      return Response.json({ok:true,slot,provider,last4},{headers:{'Cache-Control':'no-store'}});
+    }
+    if(request.method==='DELETE'){
+      const r=await db.query('DELETE FROM shared.api_keys WHERE user_id=$1 AND slot=$2 AND provider=$3',[userId,slot,provider]);
+      return r.rowCount?new Response(null,{status:204,headers:{'Cache-Control':'no-store'}}):fail(404);
+    }
+    return fail(405);
+  }
+  const id=url.searchParams.get('id');
   if(!id && request.method==='GET'){
     const result=await db.query('SELECT '+fields+' FROM '+table+' WHERE namespace=$1 ORDER BY updated DESC',[owner]);
     return Response.json(result.rows);

@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useState,type FormEvent} from 'react';
 import {Dialog} from './Dialog';
 import type {ConfigState} from './types';
 import {errorMessage} from './errors';
@@ -11,32 +11,132 @@ function GoogleLogo(){
     <path fill="#EA4335" d="M24 11.13c3.01 0 5.69 1.04 7.82 3.09l5.87-5.87C34.12 5.03 29.51 3 24 3A20.47 20.47 0 0 0 5.74 14.27l6.83 5.28C14.18 14.72 18.68 11.13 24 11.13z"/>
   </svg>;
 }
-export function SignIn({googleReady,onDone,onClose,initialError=''}:{googleReady:boolean;onDone:(config?:ConfigState)=>void;onClose?:()=>void;initialError?:string}){
-  const [busy,setBusy]=useState<'google'|'email'|'publik'|null>(null);
+
+function PublikLogo(){
+  return <svg className="publik-mark" viewBox="0 0 122 140" width="16" height="18" aria-hidden="true">
+    <path fill="currentColor" d="M18 4 H66 C98 4 119 26 119 56 C119 86 98 108 66 108 H50 V136 H18 Z"/>
+    <ellipse cx="72" cy="52" rx="27" ry="19" fill="var(--publik-eye,#141716)"/>
+    <circle cx="61" cy="56" r="11" fill="currentColor"/>
+  </svg>;
+}
+
+export function SignIn({googleReady,onDone,onClose,onSignOut,onOpenLegal,initialError=''}:{googleReady:boolean;onDone:(config?:ConfigState)=>void;onClose?:()=>void;onSignOut?:()=>Promise<void>|void;onOpenLegal?:(kind:'terms'|'privacy')=>void;initialError?:string}){
+  const [busy,setBusy]=useState<'login'|'signup'|'reset'|'verify'|'google'|'publik'|null>(null);
+  const [mode,setMode]=useState<'login'|'signup'>('login');
+  const [email,setEmail]=useState('');
+  const [password,setPassword]=useState('');
   const [message,setMessage]=useState('');
-  async function choose(method:'google'|'email'|'publik'){
-    setBusy(method);setMessage('');
-    try{if(!window.chemez.signIn)throw new Error('Restart the updated ChemEZ app to use sign-in.');const result=await window.chemez.signIn(method);if(result.ok)onDone(result.config);else setMessage(result.message||'Sign-in did not finish. Try again.');}
-    catch(e){setMessage(errorMessage(e));}
-    finally{setBusy(null);}
+  const [errorCode,setErrorCode]=useState('');
+
+  async function choose(method:'google'|'publik'){
+    setBusy(method);setMessage('');setErrorCode('');
+    try{
+      if(!window.chemez.signIn)throw new Error('Restart the updated ChemEZ app to use sign-in.');
+      const result=await window.chemez.signIn(method);
+      if(result.ok)onDone(result.config);
+      else{setErrorCode(result.code||'');setMessage(result.message||'Sign-in did not finish. Try again.');}
+    }catch(e){
+      setMessage(errorMessage(e));
+    }finally{
+      setBusy(null);
+    }
   }
+
+  async function submitEmail(nextMode:'login'|'signup'=mode){
+    const cleanEmail=email.trim();
+    if(!cleanEmail||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)){
+      setMessage('Enter a valid email address.');
+      return;
+    }
+    if(password.length<8){
+      setMessage('Password must be at least 8 characters.');
+      return;
+    }
+    setBusy(nextMode);setMessage('');setErrorCode('');
+    try{
+      if(!window.chemez.signIn)throw new Error('Restart the updated ChemEZ app to use sign-in.');
+      const result=await window.chemez.signIn('email',{email:cleanEmail,password,mode:nextMode});
+      if(result.ok)onDone(result.config);
+      else{setErrorCode(result.code||'');setMessage(result.message||(nextMode==='signup'?'Could not create your account.':'Incorrect email or password.'));}
+    }catch(e){
+      setMessage(errorMessage(e));
+    }finally{
+      setBusy(null);
+    }
+  }
+
+  async function handleReset(){
+    const cleanEmail=email.trim();
+    if(!cleanEmail||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)){
+      setMessage('Enter your email address above first, then click Forgot or set password.');
+      return;
+    }
+    setBusy('reset');setMessage('');setErrorCode('');
+    try{
+      if(!window.chemez.resetPassword)throw new Error('Restart ChemEZ to reset your password.');
+      const result=await window.chemez.resetPassword(cleanEmail);
+      setMessage(result.message||(result.ok?'Password setup email sent.':'Could not send reset email.'));
+    }catch(e){
+      setMessage(errorMessage(e));
+    }finally{
+      setBusy(null);
+    }
+  }
+
+  async function handleResendVerify(){
+    const cleanEmail=email.trim();
+    if(!cleanEmail||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)){
+      setMessage('Enter your email address above first.');
+      return;
+    }
+    setBusy('verify');setMessage('');
+    try{
+      if(!window.chemez.sendVerificationEmail)throw new Error('Restart ChemEZ to resend confirmation email.');
+      const result=await window.chemez.sendVerificationEmail(cleanEmail);
+      setMessage(result.message||(result.ok?'Confirmation email sent.':'Could not send confirmation email.'));
+    }catch(e){
+      setMessage(errorMessage(e));
+    }finally{
+      setBusy(null);
+    }
+  }
+
+  function onSubmit(event:FormEvent){
+    event.preventDefault();
+    void submitEmail(mode);
+  }
+
   return <Dialog title="Sign in to ChemEZ" onClose={onClose||(()=>{})} dismissible={!!onClose} className="level-dialog sign-in-dialog">
-    <p className="level-intro">Sign in or create an account to get started.</p>
+    <p className="level-intro">{mode==='login'?'Sign in or create an account to get started.':'Create your free ChemEZ account.'}</p>
+    <form className="sign-in-email-form" onSubmit={onSubmit} noValidate>
+      <input className="sign-in-pill-input" type="email" name="email" aria-label="Email address" autoComplete="email" placeholder="Email address" value={email} onChange={e=>setEmail(e.target.value)} disabled={!!busy} required/>
+      <input className="sign-in-pill-input" type="password" name="password" aria-label="Password" autoComplete={mode==='login'?'current-password':'new-password'} placeholder="Password" value={password} onChange={e=>setPassword(e.target.value)} disabled={!!busy} required/>
+      <button type="submit" className="sign-in-pill-primary" disabled={!!busy}>
+        {busy==='login'?'Logging in…':busy==='signup'?'Creating account…':mode==='login'?'Log in':'Sign up'}
+      </button>
+    </form>
+    <p className="sign-in-switch">
+      {mode==='login'
+        ?<>Don’t have an account? <button type="button" disabled={!!busy} onClick={()=>{setMode('signup');setMessage('');setErrorCode('');}}>Sign up</button> · <button type="button" disabled={!!busy} onClick={()=>void handleReset()}>{busy==='reset'?'Sending…':'Forgot or set password?'}</button></>
+        :<>Already have an account? <button type="button" disabled={!!busy} onClick={()=>{setMode('login');setMessage('');setErrorCode('');}}>Log in</button></>}
+    </p>
+    {(errorCode==='EMAIL_NOT_VERIFIED'||errorCode==='VERIFY_EMAIL')&&<p className="sign-in-switch"><button type="button" disabled={!!busy} onClick={()=>void handleResendVerify()}>{busy==='verify'?'Sending…':'Resend confirmation email'}</button></p>}
+    <div className="sign-in-divider" aria-hidden="true"><span>OR</span></div>
     <div className="level-options sign-in-options">
       <button type="button" className="level-option" disabled={!!busy} aria-describedby="publik-blurb" onClick={()=>void choose('publik')}>
-        <i aria-hidden="true"><svg className="publik-mark" viewBox="0 0 122 140" width="14" height="16" aria-hidden="true"><path fill="currentColor" d="M18 4 H66 C98 4 119 26 119 56 C119 86 98 108 66 108 H50 V136 H18 Z"/><ellipse cx="72" cy="52" rx="27" ry="19" fill="var(--publik-eye,#1b1d1c)"/><circle cx="61" cy="56" r="11" fill="currentColor"/></svg></i><span className="level-name">{busy==='publik'?'Signing in…':'Sign in with Publik'}</span>
+        <i aria-hidden="true"><PublikLogo/></i>
+        <span className="level-name">{busy==='publik'?'Signing in…':'Sign in with Publik'}</span>
         <span className="level-blurb" id="publik-blurb">Use Publik’s AI. No API key needed.</span>
       </button>
       <button type="button" className="level-option" disabled={!!busy} aria-describedby="google-blurb" onClick={()=>void choose('google')}>
-        <GoogleLogo/><span className="level-name">{busy==='google'?'Signing in…':'Continue with Google'}</span>
+        <GoogleLogo/>
+        <span className="level-name">{busy==='google'?'Signing in…':'Continue with Google'}</span>
         <span className="level-blurb" id="google-blurb">Sign in to your account, then connect your own AI key.{googleReady?'':' Coming soon.'}</span>
       </button>
-      <button type="button" className="level-option" disabled={!!busy} aria-describedby="email-blurb" onClick={()=>void choose('email')}>
-        <span className="level-name">{busy==='email'?'Signing in…':'Continue with Email'}</span>
-        <span className="level-blurb" id="email-blurb">Sign in or create an account with email and password.</span>
-      </button>
     </div>
-    <p className="level-note" role="status" aria-live="polite">{message||initialError}</p>
+    <p className="level-note sign-in-status" role="status" aria-live="polite">{message||initialError}</p>
+    {onOpenLegal&&<p className="sign-in-legal">By continuing you agree to the <button type="button" onClick={()=>onOpenLegal('terms')}>Terms</button> and <button type="button" onClick={()=>onOpenLegal('privacy')}>Privacy Policy</button>.</p>}
+    {onSignOut&&<p className="sign-in-switch"><button type="button" disabled={!!busy} onClick={()=>void onSignOut()}>Sign out of current account</button></p>}
     <footer className="sign-in-family"><a href="https://labezhq.github.io/" target="_blank" rel="noopener noreferrer" aria-label="Part of LabEZ" onClick={event=>{if(window.chemez.openReference){event.preventDefault();void window.chemez.openReference('https://labezhq.github.io/');}}}><span>Part of</span><span className="labez-wordmark" role="img" aria-label="LabEZ"><img src={import.meta.env.BASE_URL+'brand/labez-lab.png'} width="1197" height="552" alt=""/><img src={import.meta.env.BASE_URL+'brand/labez-ez.png'} width="793" height="552" alt=""/></span></a></footer>
   </Dialog>;
 }

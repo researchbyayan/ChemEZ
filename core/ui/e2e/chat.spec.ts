@@ -786,6 +786,9 @@ test('WebP intake retains readable dimensions, alpha and smaller synthetic scree
 test('Account reopens sign-in and shows the local LabEZ wordmark at the bottom',async({page})=>{
   await mockDesktop(page);await page.addInitScript(()=>{const bridge=window.chemez;bridge.account=async()=>({method:'publik',google_ready:false});});
   await page.goto('/');await page.getByRole('button',{name:'Account',exact:true}).click();
+  const accountDialog=page.getByRole('dialog',{name:'Account',exact:true});await expect(accountDialog).toBeVisible();
+  await expect(accountDialog.getByRole('button',{name:'Log out',exact:true})).toBeVisible();
+  await accountDialog.getByRole('button',{name:'Switch accounts',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'Sign in to ChemEZ',exact:true});await expect(dialog).toBeVisible();
   await expect(dialog.getByText('Sign in or create an account to get started.')).toBeVisible();
   const family=dialog.getByRole('link',{name:'Part of LabEZ',exact:true});await expect(family).toBeVisible();

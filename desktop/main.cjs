@@ -1,4 +1,6 @@
-const { app, BrowserWindow, ipcMain, dialog, nativeTheme, nativeImage, screen, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, globalShortcut, Menu, nativeTheme, nativeImage, Notification, safeStorage, screen, shell, Tray } = require('electron');
+const { readWindowState, attachWindowState, createAppTray } = require('./shell-ux.cjs');
+const whisper = require('./whisper.cjs');
 const { spawn } = require('node:child_process');
 const { randomBytes, createHash } = require('node:crypto');
 const http = require('node:http');
@@ -128,6 +130,7 @@ ipcMain.handle('chemez:chat', async (event,payload) => {
   const headersReady=timer('chat.headers'),firstEvent=timer('chat.first_event'),completed=timer('chat.complete');
   activeRequest = new AbortController();
   const send = value => { if (window && !window.isDestroyed()) window.webContents.send('chemez:event',value); };
+  let hadError = false;
   try {
     const response = await callBackend('POST','/chat',payload,activeRequest.signal);
     headersReady();
@@ -139,12 +142,32 @@ ipcMain.handle('chemez:chat', async (event,payload) => {
       let newline;
       while ((newline = buffer.indexOf('\n')) !== -1) {
         const line = buffer.slice(0,newline); buffer = buffer.slice(newline+1);
-        if (line.trim()) {firstEvent();send(JSON.parse(line));}
+        if (line.trim()) {
+          firstEvent();
+          const parsed = JSON.parse(line);
+          if (parsed?.type === 'error') hadError = true;
+          send(parsed);
+        }
       }
     }
   } catch (error) {
+    hadError = true;
     if (error.name !== 'AbortError') send({type:'error',message:error.message});
-  } finally {completed();activeRequest = null; send({type:'finished'});}
+  } finally {
+    const aborted = !!activeRequest?.signal?.aborted;
+    completed();
+    activeRequest = null;
+    send({type:'finished'});
+    if (!hadError && !aborted && window && !window.isDestroyed() && (!window.isFocused() || !window.isVisible())) {
+      try {
+        if (Notification.isSupported()) {
+          const note = new Notification({ title: 'ChemEZ', body: 'Your chemistry answer is ready.' });
+          note.on('click', () => focusApp('show'));
+          note.show();
+        }
+      } catch {}
+    }
+  }
 });
 // Links the app may open in the user's browser: email, and https on these sites only.
 const LINK_HOSTS = ['github.com','linkedin.com','www.linkedin.com','scholar.google.com','openrouter.ai','build.nvidia.com','aistudio.google.com','platform.openai.com','console.anthropic.com','pubchem.ncbi.nlm.nih.gov'];
@@ -252,10 +275,56 @@ ipcMain.handle('chemez:save-text', async (event, text) => {
   await fs.writeFile(filePath,text,'utf8');
   return true;
 });
+let windowStateController;
+let appTray;
+function focusApp(mode) {
+  if (!window || window.isDestroyed()) {
+    createWindow();
+    loadApp();
+    return;
+  }
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+  if (mode === 'new-chat') window.webContents.send('chemez:shell-action', 'new-chat');
+  else if (mode === 'quick-ask') window.webContents.send('chemez:shell-action', 'quick-ask');
+}
+ipcMain.handle('chemez:zoom', (event, action) => {
+  trusted(event);
+  if (!windowStateController) return 1;
+  const current = windowStateController.getZoom();
+  if (action === 'in') return windowStateController.setZoom(current + 0.1);
+  if (action === 'out') return windowStateController.setZoom(current - 0.1);
+  if (action === 'reset') return windowStateController.setZoom(1);
+  return current;
+});
+ipcMain.handle('chemez:whisper-status', (event) => {
+  trusted(event);
+  return whisper.whisperStatus({ userDataDir: app.getPath('userData'), resourcesPath: process.resourcesPath });
+});
+ipcMain.handle('chemez:transcribe', async (event, wavBase64) => {
+  trusted(event);
+  const text = await whisper.transcribeWav({ wavBase64, userDataDir: app.getPath('userData'), resourcesPath: process.resourcesPath });
+  return { text };
+});
 function createWindow() {
   const area=screen.getPrimaryDisplay().workAreaSize;
+  const stateFile=path.join(app.getPath('userData'),'window-state.json');
+  const saved=readWindowState(stateFile,screen.getAllDisplays(),area);
   // Select native acrylic only on supported Windows builds; older builds need alpha.
-  window = new BrowserWindow({width:Math.min(1320,Math.max(840,area.width-40)),height:Math.min(900,Math.max(620,area.height-40)),minWidth:840,minHeight:620,frame:process.platform==='darwin',...(process.platform==='darwin'?{titleBarStyle:'hidden',trafficLightPosition:{x:20,y:20}}:{}),backgroundColor:'#00000000',...windowStyle(),title:'ChemEZ',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  window = new BrowserWindow({
+    ...(saved.x!==undefined&&saved.y!==undefined?{x:saved.x,y:saved.y}:{}),
+    width:saved.width,height:saved.height,minWidth:840,minHeight:620,
+    frame:process.platform==='darwin',...(process.platform==='darwin'?{titleBarStyle:'hidden',trafficLightPosition:{x:20,y:20}}:{}),
+    backgroundColor:'#00000000',...windowStyle(),title:'ChemEZ',
+    webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}
+  });
+  windowStateController = attachWindowState(window, stateFile, screen);
+  windowStateController.initZoom(saved.zoom);
+  window.webContents.on('did-finish-load', () => {
+    if (window && !window.isDestroyed()) window.webContents.setZoomFactor(windowStateController.getZoom());
+  });
+  if (saved.maximized) window.maximize();
   if (process.platform === 'darwin') window.setVibrancy(nativeTheme.prefersReducedTransparency ? null : 'hud');
   window.setBackgroundColor('#00000000');
   window.webContents.setWindowOpenHandler(() => ({action:'deny'}));
@@ -311,16 +380,163 @@ async function connectPublikIfUnset() {
 // Sign-in: the first screen offers Google (then the person's own key) or publik (then no key).
 // Only the chosen method is kept on this computer; Google sign-in needs the ChemEZ account service (not set up yet).
 const accountFile=()=>path.join(app.getPath('userData'),'account.json');
+const profileFile=()=>path.join(app.getPath('userData'),'profile.json');
+function readProfile(){try{const value=JSON.parse(require('node:fs').readFileSync(profileFile(),'utf8'));return value&&typeof value.name==='string'&&Number.isInteger(value.birth_year)&&value.consent_version?value:null;}catch{return null;}}
 function readAccount(){try{const value=JSON.parse(require('node:fs').readFileSync(accountFile(),'utf8'));return ['google','email','publik'].includes(value?.method)?value:null;}catch{return null;}}
 async function writeAccount(value){await fs.writeFile(accountFile(),JSON.stringify(value));}
 const GOOGLE_READY=true;
 let googleIdentity;
+const CLOUD_HISTORY_ENDPOINT='https://br-small-mode-bejjy4h3-chathistory.compute.c-9.us-east-2.aws.neon.tech';
+function activeCloudToken(){
+  if(googleIdentity?.token&&googleIdentity.expires>Date.now())return googleIdentity.token;
+  if(readAccount()?.method==='publik'){const c=publik.readCredential();if(c?.key)return c.key;}
+  return null;
+}
+async function pushProfileToCloud(profile){
+  const tok=activeCloudToken();
+  if(!tok)return;
+  try{
+    await fetch(CLOUD_HISTORY_ENDPOINT+'/profile',{
+      method:'PUT',
+      headers:{'Authorization':'Bearer '+tok,'Content-Type':'application/json','Cache-Control':'no-store'},
+      body:JSON.stringify({...profile,...(googleIdentity?.email?{email:googleIdentity.email}:{})}),
+      signal:AbortSignal.timeout(10000),
+    });
+  }catch{/* offline or function not redeployed yet; local profile remains saved */}
+}
+async function pullProfileFromCloud(){
+  const tok=activeCloudToken();
+  if(!tok)return null;
+  try{
+    const res=await fetch(CLOUD_HISTORY_ENDPOINT+'/profile',{
+      headers:{'Authorization':'Bearer '+tok,'Cache-Control':'no-store'},
+      signal:AbortSignal.timeout(8000),
+    });
+    if(!res.ok)return null;
+    const p=await res.json();
+    if(p&&typeof p.name==='string'&&Number.isInteger(p.birth_year)&&p.consent_version){
+      await fs.writeFile(profileFile(),JSON.stringify(p,null,2),{mode:0o600});
+      return p;
+    }
+  }catch{}
+  return null;
+}
+ipcMain.handle('chemez:profile-get', async (event) => {
+  trusted(event);
+  return readProfile() || await pullProfileFromCloud();
+});
+ipcMain.handle('chemez:profile-save', async (event, raw) => {
+  trusted(event);
+  const currentYear=new Date().getFullYear();
+  const name=typeof raw?.name==='string'?raw.name.trim():'';
+  const birthYear=Number(raw?.birth_year);
+  const country=typeof raw?.country==='string'?raw.country.trim():'';
+  const school=typeof raw?.school==='string'?raw.school.trim():'';
+  const level=['school','undergraduate','graduate'].includes(raw?.level)?raw.level:null;
+  const consentVersion=typeof raw?.consent_version==='string'?raw.consent_version.trim():'';
+  const consentAt=typeof raw?.consent_at==='string'?raw.consent_at.trim():'';
+  const updatesOptIn=!!raw?.updates_opt_in;
+  if(!Number.isInteger(birthYear)||birthYear<1900||birthYear>currentYear){
+    return {ok:false,message:`Enter a valid 4-digit birth year (1900–${currentYear}).`};
+  }
+  if(currentYear-birthYear<13){
+    return {ok:false,blocked:true,message:'ChemEZ is for ages 13 and older. Nothing has been saved.'};
+  }
+  if(!name||name.length>120)return {ok:false,message:'Enter your name to continue.'};
+  if(!country||country.length>60)return {ok:false,message:'Choose your country.'};
+  if(school.length>160)return {ok:false,message:'School name must be 160 characters or fewer.'};
+  if(!level)return {ok:false,message:'Choose your study level.'};
+  if(!consentVersion||!consentAt)return {ok:false,message:'Please agree to the Terms and Privacy Policy to continue.'};
+  const profile={name,birth_year:birthYear,country,...(school?{school}:{}),level,consent_version:consentVersion,consent_at:consentAt,updates_opt_in:updatesOptIn};
+  await fs.writeFile(profileFile(),JSON.stringify(profile,null,2),{mode:0o600});
+  void pushProfileToCloud(profile);
+  return {ok:true};
+});
+const sessionFile=()=>path.join(app.getPath('userData'),'session.bin');
+let sessionExpired=false;
+async function writeSession(identity){
+  try{
+    if(!identity||!safeStorage?.isEncryptionAvailable?.())return;
+    const encrypted=safeStorage.encryptString(JSON.stringify(identity));
+    await fs.writeFile(sessionFile(),encrypted,{mode:0o600});
+  }catch{/* session stays in memory only if OS keychain is unavailable */}
+}
+function readSession(){
+  try{
+    if(!safeStorage?.isEncryptionAvailable?.())return null;
+    const raw=require('node:fs').readFileSync(sessionFile());
+    const data=JSON.parse(safeStorage.decryptString(raw));
+    return data&&typeof data.subject==='string'&&typeof data.token==='string'&&Number.isFinite(data.expires)?data:null;
+  }catch{return null;}
+}
+async function clearSession(){
+  try{await fs.unlink(sessionFile());}catch{}
+}
 ipcMain.handle('chemez:account', async (event) => {
   trusted(event);
   // Smoke suites use a throwaway profile and skip sign-in, as they skip the publik gate.
-  if(process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.CHEMEZ_TEST_SIGN_IN)return {method:'test',google_ready:GOOGLE_READY};
+  if(process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.CHEMEZ_TEST_SIGN_IN)return {method:'test',google_ready:GOOGLE_READY,profile_complete:true};
   const method=readAccount()?.method;
-  return {method:(method==='google'||method==='email') && !(googleIdentity?.expires>Date.now()) ? null : method??null,google_ready:GOOGLE_READY};
+  const profile=readProfile();
+  const expired=(method==='google'||method==='email')&&!(googleIdentity?.expires>Date.now())&&sessionExpired;
+  const activeMethod=(method==='google'||method==='email')&&!(googleIdentity?.expires>Date.now())?null:method??null;
+  return {
+    method:activeMethod,
+    google_ready:GOOGLE_READY,
+    profile_complete:!!profile,
+    name:profile?.name||googleIdentity?.name,
+    email:googleIdentity?.email,
+    ...(expired?{expired:true}:{}),
+  };
+});
+ipcMain.handle('chemez:sign-out', async (event) => {
+  trusted(event);
+  googleIdentity=undefined;
+  sessionExpired=false;
+  await clearSession();
+  try{await fs.unlink(accountFile());}catch{}
+  await backendReady;
+  await callBackend('POST','/history/session',{});
+  return {ok:true};
+});
+ipcMain.handle('chemez:export-data', async (event) => {
+  trusted(event);
+  // Export local profile info only; full cloud chat history requires approval via labez@duck.com.
+  const payload={exported_at:new Date().toISOString(),profile:readProfile()};
+  const {canceled,filePath}=await dialog.showSaveDialog(window,{defaultPath:'chemez-profile.json',filters:[{name:'JSON',extensions:['json']}]});
+  if(canceled||!filePath)return {ok:false,canceled:true};
+  await fs.writeFile(filePath,JSON.stringify(payload,null,2),'utf8');
+  return {ok:true};
+});
+ipcMain.handle('chemez:delete-all-chats', async (event) => {
+  trusted(event);
+  await backendReady;
+  let conversations=[];
+  try{conversations=await (await callBackend('GET','/conversations')).json();}catch{}
+  for(const c of Array.isArray(conversations)?conversations:[]){
+    try{await callBackend('DELETE',`/conversations/${c.id}`);}catch{}
+  }
+  const tok=activeCloudToken();
+  if(tok){
+    try{await fetch(CLOUD_HISTORY_ENDPOINT+'/chats',{method:'DELETE',headers:{'Authorization':'Bearer '+tok,'Cache-Control':'no-store'},signal:AbortSignal.timeout(10000)});}catch{}
+  }
+  return {ok:true};
+});
+ipcMain.handle('chemez:delete-account', async (event, confirmText) => {
+  trusted(event);
+  if(confirmText!=='DELETE')return {ok:false,message:'Type DELETE to confirm account deletion.'};
+  const tok=activeCloudToken();
+  if(tok){
+    try{await fetch(CLOUD_HISTORY_ENDPOINT+'/account',{method:'DELETE',headers:{'Authorization':'Bearer '+tok,'Cache-Control':'no-store'},signal:AbortSignal.timeout(12000)});}catch{}
+  }
+  googleIdentity=undefined;
+  sessionExpired=false;
+  await clearSession();
+  try{await fs.unlink(profileFile());}catch{}
+  try{await fs.unlink(accountFile());}catch{}
+  await backendReady;
+  await callBackend('POST','/history/session',{});
+  return {ok:true};
 });
 function publikHistorySession(result){
   const key=result?.key;
@@ -330,19 +546,46 @@ function publikHistorySession(result){
   const id=createHash('sha256').update(handle?'handle:'+handle:'key:'+keyHash).digest('hex').slice(0,32);
   return {subject:'publik-'+id,token:key};
 }
-ipcMain.handle('chemez:sign-in', async (event, method) => {
+ipcMain.handle('chemez:auth-reset-password', async (event, email) => {
+  trusted(event);
+  try{return await require('./google-auth.cjs').requestPasswordReset(email);}
+  catch(e){return {ok:false,message:e?.message||'Could not send reset email.'};}
+});
+ipcMain.handle('chemez:auth-verify-email', async (event, email) => {
+  trusted(event);
+  try{return await require('./google-auth.cjs').sendVerificationEmail(email);}
+  catch(e){return {ok:false,message:e?.message||'Could not send confirmation email.'};}
+});
+ipcMain.handle('chemez:sign-in', async (event, method, credentials) => {
   trusted(event);
   let historyPayload={};
-  if(method==='google'||method==='email'){
-    googleIdentity=await require('./google-auth.cjs').googleSignIn(url=>shell.openExternal(url),method);
-    historyPayload={subject:googleIdentity.subject,token:googleIdentity.token};
-  }else if(method==='publik'){
-    const publikSession=await publik.ensureSignedIn(publikUI);
-    await backendReady;await connectPublikIfUnset();
-    historyPayload=publikHistorySession(publikSession)||{};
-  }else throw new Error('Unknown sign-in method.');
+  sessionExpired=false;
+  try{
+    if(method==='google'){
+      googleIdentity=await require('./google-auth.cjs').googleSignIn(url=>shell.openExternal(url),'google');
+      historyPayload={subject:googleIdentity.subject,token:googleIdentity.token};
+    }else if(method==='email'){
+      if(credentials&&typeof credentials==='object'){
+        googleIdentity=await require('./google-auth.cjs').emailSignIn({email:credentials.email,password:credentials.password,mode:credentials.mode==='signup'?'signup':'login'});
+      }else{
+        googleIdentity=await require('./google-auth.cjs').googleSignIn(url=>shell.openExternal(url),'email');
+      }
+      historyPayload={subject:googleIdentity.subject,token:googleIdentity.token};
+    }else if(method==='publik'){
+      const publikSession=await publik.ensureSignedIn(publikUI);
+      await backendReady;await connectPublikIfUnset();
+      historyPayload=publikHistorySession(publikSession)||{};
+    }else return {ok:false,message:'Unknown sign-in method.'};
+  }catch(e){
+    return {ok:false,...(e?.code?{code:e.code}:{}),message:e?.message||'Sign-in did not finish. Try again.'};
+  }
   await callBackend('POST','/history/session',historyPayload);
-  if(method!=='google'&&method!=='email')googleIdentity=undefined;
+  if(method==='google'||method==='email'){
+    await writeSession(googleIdentity);
+  }else{
+    googleIdentity=undefined;
+    await clearSession();
+  }
   await writeAccount({method});
   return {ok:true,config:await (await callBackend('GET','/config')).json()};
 });
@@ -355,13 +598,36 @@ else {
     backendReady=startBackend();
     createWindow();
     // Test harnesses (smoke suites with a throwaway profile) skip the gate; installed copies never set this.
-    // Returning publik users are checked at start (their sign-in can lapse); everyone else meets the sign-in screen in the app.
-    const gate=readAccount()?.method==='publik'&&!(process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.PUBLIK_SELF_TEST)?publik.ensureSignedIn(publikUI).then(async publikSession=>{await backendReady;await connectPublikIfUnset();const session=publikHistorySession(publikSession);if(session)await callBackend('POST','/history/session',session);}).catch(()=>{}):Promise.resolve();
+    // Returning publik users are checked at start (their sign-in can lapse); everyone else meets the sign-in screen or restores their safeStorage session.
+    const savedMethod=readAccount()?.method;
+    const skipGate=process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.PUBLIK_SELF_TEST;
+    let gate=Promise.resolve();
+    if(!skipGate&&savedMethod==='publik'){
+      gate=publik.ensureSignedIn(publikUI).then(async publikSession=>{await backendReady;await connectPublikIfUnset();const session=publikHistorySession(publikSession);if(session)await callBackend('POST','/history/session',session);}).catch(()=>{});
+    }else if(!skipGate&&(savedMethod==='google'||savedMethod==='email')){
+      const restored=readSession();
+      if(restored&&restored.expires>Date.now()){
+        googleIdentity=restored;
+        gate=backendReady.then(()=>callBackend('POST','/history/session',{subject:restored.subject,token:restored.token})).catch(()=>{googleIdentity=undefined;sessionExpired=true;});
+      }else if(restored){
+        sessionExpired=true;
+        gate=clearSession();
+      }
+    }
     gate.then(()=>{if(window&&!window.isDestroyed())loadApp();});
     updater.start();
+    appTray = createAppTray({
+      Tray, Menu, nativeImage, root,
+      onShow: () => focusApp('show'),
+      onNewChat: () => focusApp('new-chat'),
+      onQuickAsk: () => focusApp('quick-ask'),
+      onQuit: () => app.quit(),
+    });
+    try { globalShortcut.register('CommandOrControl+Shift+Space', () => focusApp('quick-ask')); } catch {}
     backendReady.catch(error=>{dialog.showErrorBox('ChemEZ could not start',error.message);app.quit();});
     app.on('activate',()=>{if(BrowserWindow.getAllWindows().length===0){createWindow();loadApp();}});
   }).catch(error=>{dialog.showErrorBox('ChemEZ could not start',error.message);app.quit();});
+  app.on('will-quit',() => {try{globalShortcut.unregisterAll();}catch{}});
   app.on('window-all-closed',() => app.quit());
-  app.on('before-quit',() => {stopping=true;activeRequest?.abort();child?.kill();});
+  app.on('before-quit',() => {stopping=true;activeRequest?.abort();child?.kill();if(appTray){appTray.destroy();appTray=null;}});
 }
