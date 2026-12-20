@@ -3,25 +3,27 @@ import type {Level} from './levels';
 import type {Config,ConfigState,ProviderName} from './types';
 import {errorMessage} from './errors';
 type Choice={id:string;label:string;free_tier?:boolean};
-type Service='publik'|'openrouter'|'gemini'|'openai'|'anthropic'|'nvidia'|'ollama'|'compatible';
+type Service='publik'|'openrouter'|'gemini'|'github'|'openai'|'anthropic'|'nvidia'|'ollama'|'compatible';
 type PublikStatus={base_url:string;choice:'publik'|'own_key'|null;signed_in:boolean;used_percent:number|null;plan:string|null};
 const geminiModel='gemini-3.5-flash-lite';
+const githubURL='https://models.github.ai/inference';
 const nvidiaURL='https://integrate.api.nvidia.com/v1';
 const openrouterURL='https://openrouter.ai/api/v1';
 const publikURL='https://publikhq.com/api/v1';
 const publikModels:Choice[]=[{id:'publik-balanced',label:'Balanced'},{id:'publik-fast',label:'Fast'},{id:'publik-smart',label:'Smart'}];
 // Fixed-endpoint services that run on the OpenAI-compatible protocol.
-const hosted:Partial<Record<Service,string>>={nvidia:nvidiaURL,openrouter:openrouterURL};
+const hosted:Partial<Record<Service,string>>={github:githubURL,nvidia:nvidiaURL,openrouter:openrouterURL};
 const onMac=(window.chemez?.platform||navigator.platform||'').toLowerCase().startsWith('darwin')||/mac/i.test(navigator.platform||'');
 const computer=onMac?'this Mac':'this computer';
 // A pasted key's prefix suggests which service issued it. Plain `sk-` is weak evidence: many gateways use it too.
-const keyService=(value:string):Service|null=>/^nvapi-/.test(value)?'nvidia':/^sk-ant-/.test(value)?'anthropic':/^sk-or-/.test(value)?'openrouter':/^AIza/.test(value)?'gemini':/^sk-(?:proj-)?[A-Za-z0-9_-]{20,}$/.test(value)?'openai':null;
+const keyService=(value:string):Service|null=>/^(?:github_pat_|ghp_)/.test(value)?'github':/^nvapi-/.test(value)?'nvidia':/^sk-ant-/.test(value)?'anthropic':/^sk-or-/.test(value)?'openrouter':/^AIza/.test(value)?'gemini':/^sk-(?:proj-)?[A-Za-z0-9_-]{20,}$/.test(value)?'openai':null;
 // A key is worth checking once it looks complete for its service.
-const keyLooksComplete=(service:Service,value:string)=>{const v=value.trim();const want:Partial<Record<Service,RegExp>>={nvidia:/^nvapi-.{30,}$/,anthropic:/^sk-ant-.{30,}$/,openrouter:/^sk-or-.{30,}$/,gemini:/^AIza.{30,}$/,openai:/^sk-.{30,}$/};return want[service]?.test(v)??v.length>=8;};
+const keyLooksComplete=(service:Service,value:string)=>{const v=value.trim();const want:Partial<Record<Service,RegExp>>={github:/^(?:github_pat_|ghp_)[A-Za-z0-9_]{20,}$/,nvidia:/^nvapi-.{30,}$/,anthropic:/^sk-ant-.{30,}$/,openrouter:/^sk-or-.{30,}$/,gemini:/^AIza.{30,}$/,openai:/^sk-.{30,}$/};return want[service]?.test(v)??v.length>=8;};
 const services:Record<Service,{name:string;icon:string;blurb:string;keyHint?:string;keySource?:string;note:string}>={
   publik:{name:'Publik',icon:'fas fa-eye',blurb:'Your Publik account, no key',note:'Answers use your Publik plan. Usage is shown as a percentage of your plan.'},
   openrouter:{name:'OpenRouter',icon:'fas fa-route',blurb:'Sign in, no key to copy',keyHint:'Or paste an OpenRouter key (sk-or-…)',keySource:'openrouter.ai',note:'Sign in with your OpenRouter account and ChemEZ receives a key automatically. Free models are available; paid models use your OpenRouter credits.'},
   gemini:{name:'Google Gemini',icon:'fab fa-google',blurb:'Free tier available',keyHint:'Paste your Google AI Studio key',keySource:'aistudio.google.com',note:'Flash-Lite has a free tier on eligible Free-tier projects; paid projects are billed.'},
+  github:{name:'GitHub Models',icon:'fab fa-github',blurb:'Free tier with your token',keyHint:'Paste a GitHub token (github_pat_… or ghp_…)',keySource:'github.com',note:'Uses free-tier access with your own GitHub personal access token (models:read scope). Rate limits depend on your GitHub account.'},
   openai:{name:'OpenAI',icon:'fas fa-bolt',blurb:'GPT models',keyHint:'Paste your OpenAI API key (sk-…)',keySource:'platform.openai.com',note:'API usage is billed separately from a ChatGPT subscription.'},
   anthropic:{name:'Anthropic',icon:'fas fa-feather-alt',blurb:'Claude models',keyHint:'Paste your Anthropic API key (sk-ant-…)',keySource:'console.anthropic.com',note:'API usage is billed separately from a Claude subscription.'},
   nvidia:{name:'NVIDIA',icon:'fas fa-microchip',blurb:'Hosted open models',keyHint:'Paste your NVIDIA API key (nvapi-…)',keySource:'build.nvidia.com',note:'Free hosted prototyping is available through the NVIDIA Developer Program. Your account’s model access and rate limits apply.'},
@@ -29,7 +31,7 @@ const services:Record<Service,{name:string;icon:string;blurb:string;keyHint?:str
   compatible:{name:'Custom',icon:'fas fa-plug',blurb:'OpenAI-compatible URL',keyHint:'Gateway or provider key',note:'Any OpenAI-compatible endpoint or local gateway (LiteLLM, Routerly). Its own billing applies.'},
 };
 const isPublikURL=(url?:string)=>{try{return !!url&&new URL(url).hostname.endsWith('publikhq.com');}catch{return false;}};
-const serviceOf=(config:Config|null):Service=>!config?'openrouter':config.provider==='compatible'?(config.endpoint===nvidiaURL?'nvidia':config.endpoint===openrouterURL?'openrouter':isPublikURL(config.endpoint)?'publik':'compatible'):config.provider;
+const serviceOf=(config:Config|null):Service=>!config?'openrouter':config.provider==='compatible'?(config.endpoint===githubURL?'github':config.endpoint===nvidiaURL?'nvidia':config.endpoint===openrouterURL?'openrouter':isPublikURL(config.endpoint)?'publik':'compatible'):config.provider;
 const isLoopback=(url:string)=>{try{return ['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname);}catch{return false;}};
 // Plain sentences, each with a next step, instead of raw provider text.
 function friendly(error:unknown){
@@ -49,7 +51,7 @@ function ConnectionSettings({initial,onClose,onSave,vision=false,onSwitch}:{init
   initial=slotState(initial,vision);
   const active=initial.config?serviceOf(initial.config):null;
   const publikAvailable=!vision&&!!window.chemez.publikStatus;
-  const order:Service[]=[...(publikAvailable?['publik' as Service]:[]),'openrouter','gemini','nvidia','openai','anthropic','ollama','compatible'];
+  const order:Service[]=[...(publikAvailable?['publik' as Service]:[]),'openrouter','gemini','github','nvidia','openai','anthropic','ollama','compatible'];
   const [state,setState]=useState(initial);
   const [service,setService]=useState<Service>(active||(vision&&rootState.config?serviceOf(rootState.config):publikAvailable?'publik':'openrouter'));
   const [key,setKey]=useState('');

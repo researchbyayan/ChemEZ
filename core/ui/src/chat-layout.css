@@ -1043,7 +1043,7 @@ textarea::selection,input::selection{background:#2f8f5cb3;color:#ffffff}
 .sidebar-folder-del:hover{color:#ff9e9e!important}
 .chat-menu-folders{border-top:1px solid #ffffff12;margin-top:4px;padding-top:4px}
 .send-stack{display:inline-flex!important;align-items:center!important;gap:8px!important;flex-shrink:0!important;width:auto!important;max-width:none!important;overflow:visible!important}
-:root .app-shell .composer{overflow:visible!important;padding-right:14px!important}
+:root .app-shell .composer{overflow:visible!important;padding-right:18px!important}
 :root .app-shell .send-button{flex-shrink:0!important}
 :root .app-shell .voice-circle-btn{
   width:36px!important;height:36px!important;min-width:36px!important;min-height:36px!important;flex-shrink:0!important;
