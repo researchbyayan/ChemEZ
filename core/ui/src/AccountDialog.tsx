@@ -28,6 +28,9 @@ export function AccountDialog({
   onSwitchMethod,
   onOpenLegal,
   onSignOut,
+  onChatsDeleted,
+  onAccountDeleted,
+  sessionExpired=false,
   onClose,
 }:{
   method:'google'|'email'|'publik'|'test'|null;
@@ -39,6 +42,9 @@ export function AccountDialog({
   onSwitchMethod:()=>void;
   onOpenLegal:(kind:'terms'|'privacy')=>void;
   onSignOut:()=>void;
+  onChatsDeleted:()=>void;
+  onAccountDeleted:(message?:string)=>void;
+  sessionExpired?:boolean;
   onClose:()=>void;
 }){
   const displayName=profile?.name||name||email||'Your account';
@@ -46,6 +52,8 @@ export function AccountDialog({
   const studyLevel=LEVELS[profile?.level||level]?.short||'University';
   const [status,setStatus]=useState('');
   const [busy,setBusy]=useState(false);
+  const [confirming,setConfirming]=useState<'chats'|'account'|null>(null);
+  const [typed,setTyped]=useState('');
 
   function openDataEmail(kind:'export'|'delete'){
     const subject=kind==='export'?'ChemEZ data request':'ChemEZ data deletion request';
@@ -70,7 +78,20 @@ export function AccountDialog({
     setStatus('');setBusy(true);
     try{
       const r=await window.chemez.exportData?.();
-      if(r?.ok)setStatus('Local profile saved as JSON.');
+      if(r?.ok)setStatus(r.skipped?`Your data was saved, but ${r.skipped} ${r.skipped===1?'chat':'chats'} could not be included. Check your connection and try again.`:'Your profile and chats were saved as JSON.');
+    }catch(e){setStatus(errorMessage(e));}
+    finally{setBusy(false);}
+  }
+
+  async function handleDelete(){
+    if(!confirming)return;
+    setStatus('');setBusy(true);
+    try{
+      const r=confirming==='chats'?await window.chemez.deleteAllChats?.():await window.chemez.deleteAccount?.(typed);
+      if(confirming==='chats')onChatsDeleted();
+      if(!r?.ok){setStatus(r?.message||'That could not be deleted. Try again.');return;}
+      if(confirming==='account'){onAccountDeleted(r.message);return;}
+      setConfirming(null);setStatus('All your chats were deleted.');
     }catch(e){setStatus(errorMessage(e));}
     finally{setBusy(false);}
   }
@@ -84,6 +105,8 @@ export function AccountDialog({
       </div>
       <span className="account-badge">{badge}</span>
     </div>
+
+    {sessionExpired&&<p className="account-status" role="status">Your sign-in has expired. New chats are saved on this computer and upload after you <button type="button" className="text-action" onClick={onSwitchMethod}>sign in again</button>.</p>}
 
     <div className="account-meta">
       <div><span>Study level</span><strong>{studyLevel}</strong></div>
@@ -109,7 +132,7 @@ export function AccountDialog({
     <div className="account-actions">
       <button type="button" className="account-action-btn" disabled={busy} onClick={()=>void handleExportLocal()}>
         <i className="fas fa-download account-action-icon" aria-hidden="true"/>
-        <span>Download local profile (JSON)</span>
+        <span>Download my data (JSON)</span>
         <i className="fas fa-chevron-right account-action-chevron" aria-hidden="true"/>
       </button>
       <button type="button" className="account-action-btn" disabled={busy} onClick={()=>openDataEmail('export')}>
@@ -122,7 +145,17 @@ export function AccountDialog({
         <span>Request deletion of data</span>
         <i className="fas fa-chevron-right account-action-chevron" aria-hidden="true"/>
       </button>
+      {([['chats','Delete all chats'],['account','Delete account']] as const).map(([kind,label])=><button key={kind} type="button" className="account-action-btn account-action-danger" disabled={busy} aria-expanded={confirming===kind} onClick={()=>{setTyped('');setStatus('');setConfirming(kind);}}>
+        <i className="fas fa-trash-alt account-action-icon" aria-hidden="true"/>
+        <span>{label}</span>
+        <i className="fas fa-chevron-right account-action-chevron" aria-hidden="true"/>
+      </button>)}
     </div>
+    {confirming&&<form className="rename-form" onSubmit={event=>{event.preventDefault();void handleDelete();}}>
+      <p className="confirm-text">{confirming==='chats'?'This deletes every chat in this account, on this computer and online. This can’t be undone.':'This deletes your profile, chats and saved keys, on this computer and online. This can’t be undone. Type DELETE to confirm.'}</p>
+      {confirming==='account'&&<input autoFocus aria-label="Type DELETE to confirm" autoComplete="off" value={typed} disabled={busy} onChange={event=>setTyped(event.target.value)}/>}
+      <div className="confirm-actions"><button type="button" disabled={busy} onClick={()=>setConfirming(null)}>Cancel</button><button type="submit" className="danger" disabled={busy||(confirming==='account'&&typed!=='DELETE')}>{busy?'Deleting…':confirming==='chats'?'Delete all my chats':'Delete my account'}</button></div>
+    </form>}
 
     <p className="account-section-label">Legal</p>
     <div className="account-actions">

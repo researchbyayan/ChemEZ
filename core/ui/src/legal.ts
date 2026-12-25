@@ -25,7 +25,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
   },
   {
     heading: 'How long we keep it & deletion',
-    body: 'We keep your data until you request deletion. You can download your local profile directly inside Account → Your data. To request a copy of your cloud chat history or request deletion of your account and data, use Request data or Request deletion of data (emails labez@duck.com). Approved deletions are removed from active tables immediately and from backups within 30 days.',
+    body: 'We keep your data until you request deletion. In Account → Your data you can download your profile and chats, delete all chats, or delete your account. You can also email labez@duck.com with Request data or Request deletion of data. Deletions are removed from active tables immediately and from backups within 30 days.',
   },
   {
     heading: 'Ages 13+ and your rights',

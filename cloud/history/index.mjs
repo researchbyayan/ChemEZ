@@ -1,7 +1,7 @@
 import {Pool} from 'pg';
 import {attachDatabasePool} from '@neon/functions';
 import {createRemoteJWKSet,jwtVerify} from 'jose';
-import {S3Client,PutObjectCommand,GetObjectCommand} from '@aws-sdk/client-s3';
+import {S3Client,PutObjectCommand,GetObjectCommand,ListObjectsV2Command,DeleteObjectCommand} from '@aws-sdk/client-s3';
 import {createHash,createCipheriv,createDecipheriv,randomBytes} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
 
@@ -44,6 +44,45 @@ const publikCache=new Map();
 const PUBLIK_CACHE_TTL_MS=5*60*1000;
 const fields='id,title,updated,pinned,archived';
 const fail=(status)=>new Response(null,{status});
+const retryLater=()=>new Response(null,{status:503,headers:{'Retry-After':'10','Cache-Control':'no-store'}});
+// Names and codes only: database errors can quote the row, and requests carry tokens.
+const report=(what,error)=>console.error(what,error?.name||'Error',error?.code||'');
+
+// One writer per account at a time, across every running copy of this function.
+async function locked(owner,work){
+  const client=await db.connect();
+  let broken=false;
+  try{
+    await client.query('BEGIN');
+    await client.query("SET LOCAL lock_timeout='15s'");
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[owner]);
+    const result=await work(client);
+    await client.query('COMMIT');
+    return result;
+  }catch(error){
+    await client.query('ROLLBACK').catch(()=>{broken=true;});
+    throw error;
+  }finally{client.release(broken);}
+}
+const storageOwner=owner=>owner.startsWith('publik:')?'publik-'+owner.slice(7):owner.slice(5);
+const objectKey=(owner,id,digest)=>'users/'+storageOwner(owner)+'/chats/'+id+'/'+digest+'.gz';
+// Remove stored files no index row points to: one chat's, or the whole account's.
+async function sweep(owner,id){
+  await locked(owner,async client=>{
+    const rows=id?await client.query('SELECT id,digest FROM '+table+' WHERE namespace=$1 AND id=$2',[owner,id])
+      :await client.query('SELECT id,digest FROM '+table+' WHERE namespace=$1',[owner]);
+    const keep=new Set(rows.rows.map(row=>objectKey(owner,row.id,row.digest)));
+    const Prefix='users/'+storageOwner(owner)+'/'+(id?'chats/'+id+'/':'');
+    const stale=[];
+    let ContinuationToken;
+    do{
+      const page=await storage.send(new ListObjectsV2Command({Bucket:'uploads',Prefix,ContinuationToken}));
+      for(const item of page.Contents||[])if(item.Key.startsWith(Prefix)&&!keep.has(item.Key))stale.push(item.Key);
+      ContinuationToken=page.IsTruncated?page.NextContinuationToken:undefined;
+    }while(ContinuationToken);
+    for(const Key of stale)await storage.send(new DeleteObjectCommand({Bucket:'uploads',Key}));
+  });
+}
 
 async function verifyPublik(token){
   const keyHash=createHash('sha256').update(token).digest('hex');
@@ -55,6 +94,8 @@ async function verifyPublik(token){
     redirect:'error',
     signal:AbortSignal.timeout(8000),
   });
+  // Only a refusal means the key is bad; an outage must not look like a sign-out.
+  if(response.status===429||response.status>=500)throw new Error('Publik unavailable.');
   if(!response.ok)return null;
   const wallet=await response.json();
   if(wallet?.claim_state!=='claimed')return null;
@@ -66,7 +107,7 @@ async function verifyPublik(token){
   return owner;
 }
 
-export default {async fetch(request){
+async function handle(request){
   let owner;
   try {
     const token=request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
@@ -79,7 +120,12 @@ export default {async fetch(request){
       if (!idPattern.test(payload.sub)) return fail(401);
       owner='user:'+payload.sub;
     }
-  } catch {return fail(401);}
+  } catch(error) {
+    const code=String(error?.code||'');
+    if(code.startsWith('ERR_J')&&code!=='ERR_JWKS_TIMEOUT'&&code!=='ERR_JOSE_GENERIC')return fail(401);
+    report('sign-in check failed',error);
+    return retryLater();
+  }
   const url=new URL(request.url);
   if(url.pathname.endsWith('/profile')){
     const userId=owner.startsWith('user:')?owner.slice(5):owner;
@@ -105,21 +151,24 @@ export default {async fetch(request){
       if(!Number.isInteger(birthYear)||birthYear<1900||birthYear>currentYear)return fail(400);
       if(currentYear-birthYear<13)return new Response(JSON.stringify({error:'ChemEZ is for ages 13 and older.'}),{status:403,headers:{'Content-Type':'application/json'}});
       if(!name||name.length>120||!country||!level||!consentVersion||!consentAt)return fail(400);
-      await db.query(
-        'INSERT INTO shared.profiles (user_id,name,email,country,birth_year,school,consent_version,consent_at,updates_opt_in) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (user_id) DO UPDATE SET name=excluded.name,email=COALESCE(excluded.email,shared.profiles.email),country=excluded.country,birth_year=excluded.birth_year,school=excluded.school,consent_version=excluded.consent_version,consent_at=excluded.consent_at,updates_opt_in=excluded.updates_opt_in',
-        [userId,name,email,country,birthYear,school,consentVersion,consentAt,updatesOptIn]
-      );
-      await db.query(
-        'INSERT INTO shared.app_profiles (user_id,app_slug,level,updated_at) VALUES ($1,$2,$3,NOW()) ON CONFLICT (user_id,app_slug) DO UPDATE SET level=excluded.level,updated_at=NOW()',
-        [userId,'chemez',level]
-      );
+      await locked(owner,async client=>{
+        await client.query(
+          'INSERT INTO shared.profiles (user_id,name,email,country,birth_year,school,consent_version,consent_at,updates_opt_in) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (user_id) DO UPDATE SET name=excluded.name,email=COALESCE(excluded.email,shared.profiles.email),country=excluded.country,birth_year=excluded.birth_year,school=excluded.school,consent_version=excluded.consent_version,consent_at=excluded.consent_at,updates_opt_in=excluded.updates_opt_in',
+          [userId,name,email,country,birthYear,school,consentVersion,consentAt,updatesOptIn]
+        );
+        await client.query(
+          'INSERT INTO shared.app_profiles (user_id,app_slug,level,updated_at) VALUES ($1,$2,$3,NOW()) ON CONFLICT (user_id,app_slug) DO UPDATE SET level=excluded.level,updated_at=NOW()',
+          [userId,'chemez',level]
+        );
+      });
       return Response.json({ok:true},{headers:{'Cache-Control':'no-store'}});
     }
     return fail(405);
   }
   if(url.pathname.endsWith('/chats')){
     if(request.method==='DELETE'){
-      await db.query('DELETE FROM '+table+' WHERE namespace=$1',[owner]);
+      await locked(owner,client=>client.query('DELETE FROM '+table+' WHERE namespace=$1',[owner]));
+      await sweep(owner);
       return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
     }
     return fail(405);
@@ -127,11 +176,12 @@ export default {async fetch(request){
   if(url.pathname.endsWith('/account')){
     const userId=owner.startsWith('user:')?owner.slice(5):owner;
     if(request.method==='DELETE'){
-      await db.query('DELETE FROM shared.api_keys WHERE user_id=$1',[userId]);
-      await db.query('DELETE FROM shared.app_profiles WHERE user_id=$1',[userId]);
-      await db.query('DELETE FROM shared.profiles WHERE user_id=$1',[userId]);
-      await db.query('DELETE FROM shared.usage WHERE user_id=$1',[userId]);
-      await db.query('DELETE FROM '+table+' WHERE namespace=$1',[owner]);
+      await locked(owner,async client=>{
+        await client.query('DELETE FROM '+table+' WHERE namespace=$1',[owner]);
+        for(const name of ['api_keys','app_profiles','profiles','usage'])await client.query('DELETE FROM shared.'+name+' WHERE user_id=$1',[userId]);
+      });
+      // Fails the request if files remain, so the caller knows to repeat it.
+      await sweep(owner);
       return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
     }
     return fail(405);
@@ -181,35 +231,68 @@ export default {async fetch(request){
   const id=url.searchParams.get('id');
   if(!id && request.method==='GET'){
     const result=await db.query('SELECT '+fields+' FROM '+table+' WHERE namespace=$1 ORDER BY updated DESC',[owner]);
-    return Response.json(result.rows);
+    return Response.json(result.rows,{headers:{'Cache-Control':'no-store'}});
   }
   if(!idPattern.test(id||'')) return fail(400);
-  const storageOwner=owner.startsWith('publik:')?'publik-'+owner.slice(7):owner.slice(5);
-  const key=digest=>'users/'+storageOwner+'/chats/'+id+'/'+digest+'.gz';
   if(request.method==='GET'){
-    const result=await db.query('SELECT digest FROM '+table+' WHERE namespace=$1 AND id=$2',[owner,id]);
-    if(!result.rowCount)return fail(404);
-    const etag=`"${result.rows[0].digest}"`;
-    if(request.headers.get('if-none-match')===etag)return new Response(null,{status:304,headers:{'ETag':etag,'Cache-Control':'no-store'}});
-    const file=await storage.send(new GetObjectCommand({Bucket:'uploads',Key:key(result.rows[0].digest)}));
-    return new Response(await file.Body.transformToByteArray(),{headers:{'Content-Type':'application/gzip','ETag':etag,'Cache-Control':'no-store'}});
+    let missing;
+    // A newer save can replace the file between the two reads, so look the row up once more.
+    for(let attempt=0;attempt<2;attempt++){
+      const result=await db.query('SELECT digest FROM '+table+' WHERE namespace=$1 AND id=$2',[owner,id]);
+      if(!result.rowCount)return fail(404);
+      const digest=result.rows[0].digest;
+      const etag=`"${digest}"`;
+      if(request.headers.get('if-none-match')?.replace(/^W\//,'')===etag)return new Response(null,{status:304,headers:{'ETag':etag,'Cache-Control':'no-store'}});
+      try{
+        const file=await storage.send(new GetObjectCommand({Bucket:'uploads',Key:objectKey(owner,id,digest)}));
+        return new Response(await file.Body.transformToByteArray(),{headers:{'Content-Type':'application/gzip','ETag':etag,'Cache-Control':'no-store'}});
+      }catch(error){
+        if(error?.name!=='NoSuchKey')throw error;
+        missing=error;
+      }
+    }
+    throw missing;
   }
   if(request.method==='DELETE'){
-    await db.query('DELETE FROM '+table+' WHERE namespace=$1 AND id=$2',[owner,id]);
+    await locked(owner,client=>client.query('DELETE FROM '+table+' WHERE namespace=$1 AND id=$2',[owner,id]));
+    await sweep(owner,id);
     return fail(204);
   }
   if(request.method!=='PUT')return fail(405);
   if(Number(request.headers.get('content-length'))>48000000)return fail(413);
+  if(!request.body)return fail(400);
   const parts=[];let length=0;
   for await(const chunk of request.body){length+=chunk.length;if(length>48000000)return fail(413);parts.push(chunk);}
   const bytes=Buffer.concat(parts);
   let backup;
   try{backup=JSON.parse(bytes);}catch{return fail(400);}
   const chat=backup?.conversation;
-  if(chat?.id!==id||typeof chat.title!=='string'||chat.title.length>80||!Array.isArray(backup.messages)||!Number.isFinite(Date.parse(chat.updated)))return fail(400);
+  // The app counts characters, not UTF-16 units: an emoji is one, not two.
+  if(chat?.id!==id||typeof chat.title!=='string'||[...chat.title].length>80||!Array.isArray(backup.messages)||!Number.isFinite(Date.parse(chat.updated)))return fail(400);
+  const title=chat.title.replaceAll('\0','');
   const updated=new Date(chat.updated).toISOString();
   const digest=createHash('sha256').update(bytes).digest('hex');
-  await storage.send(new PutObjectCommand({Bucket:'uploads',Key:key(digest),Body:gzipSync(bytes),ContentType:'application/gzip'}));
-  await db.query('INSERT INTO '+table+' (namespace,id,title,updated,pinned,archived,digest) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(namespace,id) DO UPDATE SET title=excluded.title,updated=excluded.updated,pinned=excluded.pinned,archived=excluded.archived,digest=excluded.digest WHERE chat_index.updated <= excluded.updated',[owner,id,chat.title,updated,!!chat.pinned,!!chat.archived,digest]);
+  const packed=gzipSync(bytes);
+  const base=request.headers.get('if-match')?.replace(/^W\//,'');
+  const outcome=await locked(owner,async client=>{
+    const found=await client.query('SELECT digest,updated FROM '+table+' WHERE namespace=$1 AND id=$2',[owner,id]);
+    const current=found.rows[0];
+    // The app names the version it edited. Without one, only the clock can decide.
+    if(current&&current.digest!==digest&&(base?base!==`"${current.digest}"`:new Date(current.updated)>new Date(updated)))return {conflict:current.digest};
+    // Upload while holding the lock, so a sweep can never remove the file this row is about to name.
+    await storage.send(new PutObjectCommand({Bucket:'uploads',Key:objectKey(owner,id,digest),Body:packed,ContentType:'application/gzip'}));
+    await client.query('INSERT INTO '+table+' (namespace,id,title,updated,pinned,archived,digest) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(namespace,id) DO UPDATE SET title=excluded.title,updated=excluded.updated,pinned=excluded.pinned,archived=excluded.archived,digest=excluded.digest',[owner,id,title,updated,!!chat.pinned,!!chat.archived,digest]);
+    return {replaced:!!current&&current.digest!==digest};
+  });
+  if(outcome.conflict)return new Response(null,{status:409,headers:{'ETag':`"${outcome.conflict}"`,'Cache-Control':'no-store'}});
+  if(outcome.replaced)await sweep(owner,id).catch(error=>report('old version not removed',error));
   return new Response(null,{status:204,headers:{'ETag':`"${digest}"`,'Cache-Control':'no-store'}});
+}
+
+export default {async fetch(request){
+  try{return await handle(request);}
+  catch(error){
+    report('history request failed',error);
+    return retryLater();
+  }
 }};

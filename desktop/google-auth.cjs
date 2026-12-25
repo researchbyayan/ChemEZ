@@ -27,7 +27,7 @@ async function verify(token) {
   if (!key || !crypto.verify(null,Buffer.from(header+'.'+payload),crypto.createPublicKey({key,format:'jwk'}),Buffer.from(signature,'base64url'))) throw Error('Invalid signature');
   const claims = JSON.parse(Buffer.from(payload,'base64url'));
   if (!claims.sub || !Number.isFinite(claims.exp) || claims.exp*1000<=Date.now()) throw Error('Session expired');
-  if (claims.iss && claims.iss !== issuerOrigin && claims.iss !== issuer) throw Error('Invalid issuer');
+  if (claims.iss !== issuerOrigin && claims.iss !== issuer) throw Error('Invalid issuer');
   return {
     subject:claims.sub,
     expires:claims.exp*1000,
@@ -36,15 +36,18 @@ async function verify(token) {
     ...(typeof claims.name==='string'?{name:claims.name}:{}),
   };
 }
-async function googleSignIn(open, mode = 'google') {
+// `signal` lets the person cancel: closing the browser tab tells us nothing.
+async function googleSignIn(open, mode = 'google', signal) {
   const script = await readFile(path.join(__dirname,'../dist/auth/google.js'));
   const prefix = '/'+crypto.randomBytes(32).toString('hex')+'/';
   const label = mode === 'email' ? 'Email' : 'Google';
   return new Promise((resolve,reject)=>{
     let origin;
+    const cancel = ()=>finish(Object.assign(Error('Sign-in was cancelled.'),{code:'CANCELLED'}));
     const timer = setTimeout(()=>finish(Error(`${label} sign-in timed out.`)),300000);
     function finish(error,identity) {
       clearTimeout(timer);
+      signal?.removeEventListener('abort',cancel);
       server.close();
       if(error) reject(error); else resolve(identity);
     }
@@ -65,6 +68,8 @@ async function googleSignIn(open, mode = 'google') {
       } catch {res.writeHead(401).end();finish(Error(`${label} identity could not be verified.`));}
     });
     server.once('error',finish);
+    if(signal?.aborted) return cancel();
+    signal?.addEventListener('abort',cancel,{once:true});
     server.listen(0,'127.0.0.1',()=>{
       origin='http://127.0.0.1:'+server.address().port;
       open(origin+prefix+(mode==='email'?'?mode=email':'')).catch(finish);
@@ -109,6 +114,25 @@ async function sendVerificationEmail(email) {
   }
   return { ok: true, message: `Confirmation email sent to ${cleanEmail}. Check your inbox and spam folder.` };
 }
+const cookieJar = (headers, previous = '') => {
+  const jar = new Map(previous.split('; ').filter(Boolean).map(pair=>[pair.slice(0,pair.indexOf('=')),pair]));
+  for (const cookie of headers.getSetCookie?.() || []) {
+    const pair = cookie.split(';')[0], name = pair.slice(0,pair.indexOf('='));
+    if (!name) continue;
+    if (pair.length === name.length+1 || /;\s*max-age=0\b/i.test(cookie)) jar.delete(name); else jar.set(name,pair);
+  }
+  return [...jar.values()].join('; ');
+};
+// Neon Auth's JWTs are short-lived (Better Auth's default is 15 minutes); the session cookie issues new ones.
+async function refreshSession(cookie) {
+  const ended = () => Object.assign(Error('Your session expired.'),{code:'SESSION_ENDED'});
+  const res = await fetch(issuer + '/token', { headers: { Cookie: cookie }, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(8000) });
+  if (res.status === 401 || res.status === 403) throw ended();
+  if (!res.ok) throw Error('Could not refresh your session.');
+  const body = await res.json().catch(() => ({}));
+  if (typeof body?.token !== 'string') throw ended();
+  return { ...await verify(body.token), cookie: cookieJar(res.headers, cookie) };
+}
 async function emailSignIn({email, password, mode}) {
   const cleanEmail = typeof email === 'string' ? email.trim() : '';
   if (!cleanEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)) {
@@ -150,8 +174,7 @@ async function emailSignIn({email, password, mode}) {
     }
     throw Error(rawMsg || (mode === 'signup' ? 'Could not create your account.' : 'Wrong email or password.'));
   }
-  const rawCookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
-  const cookieHeader = rawCookies.map(c => c.split(';')[0]).filter(Boolean).join('; ');
+  const cookieHeader = cookieJar(res.headers);
   const tokenRes = await fetch(issuer + '/token', {
     headers: cookieHeader ? { Cookie: cookieHeader } : {},
     cache: 'no-store',
@@ -159,7 +182,8 @@ async function emailSignIn({email, password, mode}) {
     signal: AbortSignal.timeout(8000),
   });
   const tokenBody = await tokenRes.json().catch(() => ({}));
-  const token = tokenBody?.token || body?.token;
+  // body.token is Better Auth's opaque session token unless it has the three parts of a JWT.
+  const token = [tokenBody?.token, body?.token].find(value => typeof value === 'string' && value.split('.').length === 3);
   if (!token) {
     if (mode === 'signup') {
       const err = Error(`Account created! Check ${cleanEmail} to confirm your email, then log in.`);
@@ -171,6 +195,7 @@ async function emailSignIn({email, password, mode}) {
   const verified = await verify(token);
   const userName = typeof body?.user?.name === 'string' && body.user.name.trim() ? body.user.name.trim() : verified.name;
   const userEmail = typeof body?.user?.email === 'string' && body.user.email.trim() ? body.user.email.trim() : (verified.email || cleanEmail);
-  return { ...verified, ...(userName ? { name: userName } : {}), email: userEmail };
+  const cookie = cookieJar(tokenRes.headers, cookieHeader);
+  return { ...verified, ...(cookie ? { cookie } : {}), ...(userName ? { name: userName } : {}), email: userEmail };
 }
-module.exports={googleSignIn,emailSignIn,requestPasswordReset,sendVerificationEmail,verify};
+module.exports={googleSignIn,emailSignIn,refreshSession,requestPasswordReset,sendVerificationEmail,verify};

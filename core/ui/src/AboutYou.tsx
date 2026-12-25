@@ -81,7 +81,7 @@ export function validateAboutYou(draft:AboutYouDraft,currentYear=new Date().getF
   };
 }
 
-export function AboutYou({initialName='',initialLevel='undergraduate',initialProfile=null,onDone,onClose}:{initialName?:string;initialLevel?:Level;initialProfile?:UserProfile|null;onDone:(profile:UserProfile)=>void;onClose?:()=>void}){
+export function AboutYou({initialName='',initialLevel='undergraduate',initialProfile=null,onDone,onBlocked,onOpenLegal,onClose}:{initialName?:string;initialLevel?:Level;initialProfile?:UserProfile|null;onDone:(profile:UserProfile)=>void;onBlocked?:(message:string)=>void;onOpenLegal?:(kind:'terms'|'privacy')=>void;onClose?:()=>void}){
   const [name,setName]=useState(initialProfile?.name||initialName);
   const [birthYear,setBirthYear]=useState(initialProfile?.birth_year?String(initialProfile.birth_year):'');
   const [country,setCountry]=useState(initialProfile?.country||'');
@@ -100,6 +100,11 @@ export function AboutYou({initialName='',initialLevel='undergraduate',initialPro
     if(!result.ok){
       setError(result.message);
       setBlocked(!!result.blocked);
+      // The main process also forgets the new sign-in, so nothing stays on this computer.
+      if(result.blocked&&window.chemez.saveProfile){
+        const answer=await window.chemez.saveProfile({birth_year:Number(birthYear)}).catch(()=>null);
+        if(answer?.signed_out)onBlocked?.(answer.message||result.message);
+      }
       return;
     }
     setBlocked(false);
@@ -159,6 +164,7 @@ export function AboutYou({initialName='',initialLevel='undergraduate',initialPro
         <input type="checkbox" checked={acceptedTerms} onChange={e=>setAcceptedTerms(e.target.checked)} disabled={busy||blocked} required/>
         <span>I agree to the Terms and Privacy Policy</span>
       </label>
+      {onOpenLegal&&<p className="sign-in-legal">Read the <button type="button" onClick={()=>onOpenLegal('terms')}>Terms</button> and <button type="button" onClick={()=>onOpenLegal('privacy')}>Privacy Policy</button>.</p>}
       <label className="about-you-check about-you-check-optional">
         <input type="checkbox" checked={updatesOptIn} onChange={e=>setUpdatesOptIn(e.target.checked)} disabled={busy||blocked}/>
         <span>Email me about ChemEZ updates <small>(optional)</small></span>

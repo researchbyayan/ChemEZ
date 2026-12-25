@@ -175,7 +175,7 @@ function ConnectionSettings({initial,onClose,onSave,vision=false,onSwitch}:{init
   const info=services[service];
   const live=state.config&&(state.ready??state.has_key);
   const publikActive=active==='publik';
-  return <dialog ref={dialog} className="settings api-settings" aria-labelledby="connect-title" onCancel={e=>{if(busy){e.preventDefault();return;}onClose();}}>
+  return <dialog ref={dialog} className="settings api-settings" aria-labelledby="connect-title" onClose={e=>{if(e.currentTarget.isConnected&&!e.currentTarget.open)onClose();}} onCancel={e=>{if(busy){e.preventDefault();return;}onClose();}}>
     <div className="settings-header"><h2 id="connect-title">Model &amp; API</h2><button aria-label="Close settings" disabled={busy} onClick={onClose}><i className="fas fa-times" aria-hidden="true"/></button></div>
     <p className={'connection-summary'+(live?' live':'')}>{live?<><span className="dot" aria-hidden="true"/>{vision?'Reading images with':'Using'} {services[serviceOf(state.config)].name} · <strong>{state.config!.model}</strong></>:vision?'Image reader not set up. It’s optional: your chat model reads images it supports.':'Not connected yet. Pick a service to start.'}</p>
     <div className="connection-tabs" role="tablist" aria-label="Model role"><button type="button" role="tab" aria-selected={!vision} disabled={busy} onClick={()=>onSwitch(false)}>Chat model</button><button type="button" role="tab" aria-selected={vision} disabled={busy} onClick={()=>onSwitch(true)}>Image reader <span>Optional</span></button></div>

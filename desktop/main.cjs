@@ -55,7 +55,8 @@ function launchBackend() {
         recentRestarts = recentRestarts.filter(time=>Date.now()-time<60000);
         if (recentRestarts.length < 2) {
           recentRestarts.push(Date.now());
-          backendReady = startBackend();
+          // The new process starts on the shared store: give it back the signed-in person's chats first.
+          backendReady = startBackend().then(()=>historySession.subject?sendToBackend('POST','/history/session',historySession):undefined);
           backendReady.then(()=>window?.webContents.send('chemez:event',{type:'error',message:'The local chemistry service restarted after a failure. Your saved chats are safe. Retry the question; session-only API keys may need reconnecting.'})).catch(()=>window?.webContents.send('chemez:event',{type:'error',message:'The local chemistry service could not restart. Reopen ChemEZ to reconnect; your saved chats are safe.'}));
         } else {
           backendReady = Promise.reject(new Error('The chemistry service stopped repeatedly. Reopen ChemEZ to reconnect.'));
@@ -77,6 +78,9 @@ async function startBackend() {
 }
 async function callBackend(method, route, body, signal) {
   await backendReady;
+  return sendToBackend(method, route, body, signal);
+}
+async function sendToBackend(method, route, body, signal) {
   // Startup readiness line is emitted just before uvicorn enters its loop.
   const response = await fetch(baseURL+route, {
     method, headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},
@@ -116,12 +120,13 @@ ipcMain.handle('chemez:publik-use', async (event, use) => {
 ipcMain.handle('chemez:request', async (event, command, payload) => {
   trusted(event);
   const [method, route] = resolveRoute(command,payload);
-  if(!googleIdentity && readAccount()?.method==='google' && ['listConversations','searchConversations','listDiagrams'].includes(command))return [];
+  if(!signedInNow() && ['listConversations','searchConversations','listDiagrams'].includes(command))return [];
   const body = command === 'resolveCitation' ? {citation:payload.citation} : command === 'rewindConversation' ? {before_message_id:payload.before_message_id} : command === 'suggestQuestion' ? {mode:payload.mode,command:payload.command||''} : command === 'updateConversation' ? {title:payload.title,pinned:payload.pinned,...(typeof payload.archived==='boolean'?{archived:payload.archived}:{})} : ['structure3d','analyseStructure'].includes(command) ? {smiles:payload.smiles} : ['saveConfig','saveVisionConfig','loadModels'].includes(command) ? payload : undefined;
   return (await callBackend(method, route, body)).json();
 });
 ipcMain.handle('chemez:chat', async (event,payload) => {
   trusted(event);
+  if (!signedInNow()) throw new Error('Sign in to ChemEZ first.');
   if (activeRequest) throw new Error('An answer is already in progress.');
   if (payload?.command != null && !['versus','stepbystep','synthesis','practice','nomenclature','lab','calc','spectra'].includes(payload.command)) throw new Error('Invalid selected command.');
   if (payload?.response_style !== undefined && !['balanced','concise','mechanism'].includes(payload.response_style)) throw new Error('Invalid answer style.');
@@ -369,6 +374,13 @@ const publikUI={
   show:async(s,signal)=>s.buttons[(await dialog.showMessageBox(window,{title:s.title,message:s.title,detail:[s.body,s.note].filter(Boolean).join('\n\n'),buttons:s.buttons.map(b=>b.label),noLink:true,signal})).response].action,
   signIn:(embedUrl)=>publikSignInWindow(window,embedUrl),
 };
+// Chosen from the sign-in screen, Publik can be cancelled, so the person can go back and pick another method.
+const cancellablePublikUI={...publikUI,show:async(s,signal)=>{
+  const buttons=[...s.buttons,{action:'cancel',label:'Cancel'}];
+  const {response}=await dialog.showMessageBox(window,{title:s.title,message:s.title,detail:[s.body,s.note].filter(Boolean).join('\n\n'),buttons:buttons.map(b=>b.label),cancelId:buttons.length-1,noLink:true,signal});
+  if(buttons[response].action==='cancel')throw Object.assign(new Error('Publik sign-in was cancelled.'),{code:'CANCELLED'});
+  return buttons[response].action;
+}};
 // When the person has no model set up yet and publik is their choice, connect publik's OpenAI-compatible API.
 async function connectPublikIfUnset() {
   const provider=publik.resolveProvider(null);
@@ -380,9 +392,29 @@ async function connectPublikIfUnset() {
 // Sign-in: the first screen offers Google (then the person's own key) or publik (then no key).
 // Only the chosen method is kept on this computer; Google sign-in needs the ChemEZ account service (not set up yet).
 const accountFile=()=>path.join(app.getPath('userData'),'account.json');
-const profileFile=()=>path.join(app.getPath('userData'),'profile.json');
-function readProfile(){try{const value=JSON.parse(require('node:fs').readFileSync(profileFile(),'utf8'));return value&&typeof value.name==='string'&&Number.isInteger(value.birth_year)&&value.consent_version?value:null;}catch{return null;}}
+// Everything kept per person on this computer; the backend's one key store is switched between accounts.
+const accountData=require('./account-data.cjs').createAccountData({userData:app.getPath('userData'),callBackend:(...args)=>callBackend(...args)});
+let accountSubject=null; // whose chats, profile and keys are in use
+const readProfile=()=>accountData.readProfile(accountSubject);
 function readAccount(){try{const value=JSON.parse(require('node:fs').readFileSync(accountFile(),'utf8'));return ['google','email','publik'].includes(value?.method)?value:null;}catch{return null;}}
+function signedInNow(){
+  if(process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.CHEMEZ_TEST_SIGN_IN)return true;
+  const method=readAccount()?.method;
+  return method==='publik'||(!!method&&!!googleIdentity);
+}
+// Calls are made one after another, so a token refresh can never re-open the chats of someone who just signed out.
+let historySession={},historyTurn=Promise.resolve();
+function setHistorySession(payload,current=()=>true){
+  const turn=historyTurn.then(async()=>{
+    for(let attempt=0;current();attempt++){
+      try{await callBackend('POST','/history/session',payload);historySession=payload;return;}
+      // A stopped answer takes a moment to let go of the chat store.
+      catch(error){if(attempt>=20||!/Finish the current answer/.test(String(error?.message)))throw error;await new Promise(r=>setTimeout(r,250));}
+    }
+  });
+  historyTurn=turn.catch(()=>{});
+  return turn;
+}
 async function writeAccount(value){await fs.writeFile(accountFile(),JSON.stringify(value));}
 const GOOGLE_READY=true;
 let googleIdentity;
@@ -405,6 +437,8 @@ async function pushProfileToCloud(profile){
   }catch{/* offline or function not redeployed yet; local profile remains saved */}
 }
 async function pullProfileFromCloud(){
+  const subject=accountSubject;
+  if(!subject)return null;
   const tok=activeCloudToken();
   if(!tok)return null;
   try{
@@ -415,7 +449,8 @@ async function pullProfileFromCloud(){
     if(!res.ok)return null;
     const p=await res.json();
     if(p&&typeof p.name==='string'&&Number.isInteger(p.birth_year)&&p.consent_version){
-      await fs.writeFile(profileFile(),JSON.stringify(p,null,2),{mode:0o600});
+      if(accountSubject!==subject)return null;
+      await accountData.writeProfile(subject,p);
       return p;
     }
   }catch{}
@@ -440,6 +475,14 @@ ipcMain.handle('chemez:profile-save', async (event, raw) => {
     return {ok:false,message:`Enter a valid 4-digit birth year (1900–${currentYear}).`};
   }
   if(currentYear-birthYear<13){
+    // Someone new: keep nothing of the sign-in either. An existing profile being edited is left as it was.
+    if(accountSubject&&!readProfile()){
+      const subject=accountSubject;
+      const chats=await callBackend('GET','/conversations').then(r=>r.json()).catch(()=>null);
+      await endSession();
+      if(Array.isArray(chats)&&!chats.length)await accountData.removeAccount(subject).catch(()=>{});
+      return {ok:false,blocked:true,signed_out:true,message:'ChemEZ is for ages 13 and older. Nothing has been saved.'};
+    }
     return {ok:false,blocked:true,message:'ChemEZ is for ages 13 and older. Nothing has been saved.'};
   }
   if(!name||name.length>120)return {ok:false,message:'Enter your name to continue.'};
@@ -448,7 +491,8 @@ ipcMain.handle('chemez:profile-save', async (event, raw) => {
   if(!level)return {ok:false,message:'Choose your study level.'};
   if(!consentVersion||!consentAt)return {ok:false,message:'Please agree to the Terms and Privacy Policy to continue.'};
   const profile={name,birth_year:birthYear,country,...(school?{school}:{}),level,consent_version:consentVersion,consent_at:consentAt,updates_opt_in:updatesOptIn};
-  await fs.writeFile(profileFile(),JSON.stringify(profile,null,2),{mode:0o600});
+  if(!accountSubject)return {ok:false,message:'Sign in again to save your profile.'};
+  await accountData.writeProfile(accountSubject,profile);
   void pushProfileToCloud(profile);
   return {ok:true};
 });
@@ -472,6 +516,38 @@ function readSession(){
 async function clearSession(){
   try{await fs.unlink(sessionFile());}catch{}
 }
+// Email sign-in gives the main process a session cookie, so its short-lived token can be renewed while the app is open.
+// Google sign-in finishes in the browser, which keeps that cookie: those tokens cannot be renewed here, so the person
+// is told. Chats keep saving to this account's local queue and upload after the next sign-in.
+let refreshTimer,signInOffline=false;
+function sessionEnded(){
+  sessionExpired=true;
+  if(window&&!window.isDestroyed())window.webContents.send('chemez:shell-action','session-expired');
+}
+function scheduleRefresh(delay){
+  clearTimeout(refreshTimer);
+  const identity=googleIdentity,current=()=>googleIdentity===identity;
+  if(!identity)return;
+  if(!identity.cookie){refreshTimer=setTimeout(()=>{if(current())sessionEnded();},Math.max(0,identity.expires-Date.now()));return;}
+  refreshTimer=setTimeout(async()=>{
+    try{
+      const next={...identity,...await require('./google-auth.cjs').refreshSession(identity.cookie)};
+      if(next.subject!==identity.subject)throw Object.assign(new Error('Your session changed.'),{code:'SESSION_ENDED'});
+      await setHistorySession({subject:next.subject,token:next.token},current);
+      if(!current())return;
+      googleIdentity=next;await writeSession(next);scheduleRefresh();
+    }catch(error){if(!current())return;if(error?.code==='SESSION_ENDED')sessionEnded();else scheduleRefresh(30000);}
+  },delay??Math.max(5000,identity.expires-Date.now()-60000));
+}
+// Forget who is signed in on this computer. Their chats, profile and keys stay in their own folder.
+async function endSession(){
+  activeRequest?.abort();
+  clearTimeout(refreshTimer);
+  googleIdentity=undefined;accountSubject=null;sessionExpired=false;signInOffline=false;
+  await clearSession();
+  try{await fs.unlink(accountFile());}catch{}
+  await setHistorySession({}).catch(()=>{});
+}
 ipcMain.handle('chemez:account', async (event) => {
   trusted(event);
   // Smoke suites use a throwaway profile and skip sign-in, as they skip the publik gate.
@@ -487,56 +563,68 @@ ipcMain.handle('chemez:account', async (event) => {
     name:profile?.name||googleIdentity?.name,
     email:googleIdentity?.email,
     ...(expired?{expired:true}:{}),
+    ...(signInOffline?{offline:true}:{}),
   };
 });
 ipcMain.handle('chemez:sign-out', async (event) => {
   trusted(event);
-  googleIdentity=undefined;
-  sessionExpired=false;
-  await clearSession();
-  try{await fs.unlink(accountFile());}catch{}
-  await backendReady;
-  await callBackend('POST','/history/session',{});
+  await endSession();
   return {ok:true};
 });
 ipcMain.handle('chemez:export-data', async (event) => {
   trusted(event);
-  // Export local profile info only; full cloud chat history requires approval via labez@duck.com.
-  const payload={exported_at:new Date().toISOString(),profile:readProfile()};
-  const {canceled,filePath}=await dialog.showSaveDialog(window,{defaultPath:'chemez-profile.json',filters:[{name:'JSON',extensions:['json']}]});
+  const chats=await (await callBackend('GET','/conversations')).json();
+  const conversations=[];let skipped=0;
+  for(const chat of chats){
+    try{conversations.push({...chat,...await (await callBackend('GET','/conversations/'+chat.id)).json()});}catch{skipped++;}
+  }
+  const payload={exported_at:new Date().toISOString(),account:{method:readAccount()?.method??null,email:googleIdentity?.email??null},profile:readProfile(),conversations,...(skipped?{conversations_not_included:skipped}:{})};
+  const {canceled,filePath}=await dialog.showSaveDialog(window,{defaultPath:'chemez-data.json',filters:[{name:'JSON',extensions:['json']}]});
   if(canceled||!filePath)return {ok:false,canceled:true};
   await fs.writeFile(filePath,JSON.stringify(payload,null,2),'utf8');
-  return {ok:true};
+  return {ok:true,skipped};
 });
+// Only 204 means everything went; 503 means some stored files are left and the same call can be made again.
+async function deleteFromCloud(route,tok){
+  const res=await fetch(CLOUD_HISTORY_ENDPOINT+route,{method:'DELETE',headers:{'Authorization':'Bearer '+tok,'Cache-Control':'no-store'},signal:AbortSignal.timeout(30000)});
+  if(res.status!==204)throw new Error(res.status===401?'Your sign-in was not accepted. Sign in again, then retry.':res.status===503?'The server could not finish deleting. Wait a moment, then try again.':`The server could not do this (${res.status}). Try again later.`);
+}
+const deletionError=error=>/^(?:Your sign-in|The server)/.test(error?.message||'')?error.message:'Check your connection and try again.';
 ipcMain.handle('chemez:delete-all-chats', async (event) => {
   trusted(event);
-  await backendReady;
-  let conversations=[];
-  try{conversations=await (await callBackend('GET','/conversations')).json();}catch{}
-  for(const c of Array.isArray(conversations)?conversations:[]){
-    try{await callBackend('DELETE',`/conversations/${c.id}`);}catch{}
-  }
+  activeRequest?.abort();
   const tok=activeCloudToken();
-  if(tok){
-    try{await fetch(CLOUD_HISTORY_ENDPOINT+'/chats',{method:'DELETE',headers:{'Authorization':'Bearer '+tok,'Cache-Control':'no-store'},signal:AbortSignal.timeout(10000)});}catch{}
+  if(accountSubject&&!tok)return {ok:false,message:'Your sign-in has expired. Sign in again, then delete your chats. Nothing was deleted.'};
+  let conversations,failed=0;
+  try{conversations=await (await callBackend('GET','/conversations')).json();}catch{return {ok:false,message:'Your chats could not be read. Nothing was deleted. Try again.'};}
+  for(const c of conversations){
+    for(let attempt=0;;attempt++){
+      try{await callBackend('DELETE',`/conversations/${c.id}`);break;}
+      catch(error){if(attempt<20&&/Stop the current answer/.test(String(error?.message))){await new Promise(r=>setTimeout(r,250));continue;}failed++;break;}
+    }
   }
-  return {ok:true};
+  if(tok)try{await deleteFromCloud('/chats',tok);}catch(error){return {ok:false,message:'The online copies of your chats could not all be deleted. '+deletionError(error)};}
+  return failed?{ok:false,message:`${failed} ${failed===1?'chat':'chats'} could not be deleted. Try again.`}:{ok:true};
 });
 ipcMain.handle('chemez:delete-account', async (event, confirmText) => {
   trusted(event);
   if(confirmText!=='DELETE')return {ok:false,message:'Type DELETE to confirm account deletion.'};
-  const tok=activeCloudToken();
-  if(tok){
-    try{await fetch(CLOUD_HISTORY_ENDPOINT+'/account',{method:'DELETE',headers:{'Authorization':'Bearer '+tok,'Cache-Control':'no-store'},signal:AbortSignal.timeout(12000)});}catch{}
+  const tok=activeCloudToken(),subject=accountSubject,session=historySession;
+  if(!tok||!subject)return {ok:false,message:'Your sign-in has expired. Sign in again, then delete your account. Nothing was deleted.'};
+  activeRequest?.abort();
+  try{
+    // Stop syncing first, so a queued upload cannot put a chat back after the deletion.
+    await setHistorySession({});
+    await deleteFromCloud('/account',tok);
+  }catch(error){
+    await setHistorySession(session).catch(()=>{});
+    return {ok:false,message:'Your account was not completely deleted. Everything on this computer was kept. '+deletionError(error)};
   }
-  googleIdentity=undefined;
-  sessionExpired=false;
-  await clearSession();
-  try{await fs.unlink(profileFile());}catch{}
-  try{await fs.unlink(accountFile());}catch{}
-  await backendReady;
-  await callBackend('POST','/history/session',{});
-  return {ok:true};
+  let message;
+  try{await accountData.removeAccount(subject);}catch{message='Your online data was deleted, but some files on this computer could not be removed.';}
+  await fs.rm(path.join(app.getPath('userData'),'profile.json'),{force:true}).catch(()=>{}); // written by earlier test builds
+  await endSession();
+  return {ok:true,...(message?{message}:{})};
 });
 function publikHistorySession(result){
   const key=result?.key;
@@ -556,39 +644,72 @@ ipcMain.handle('chemez:auth-verify-email', async (event, email) => {
   try{return await require('./google-auth.cjs').sendVerificationEmail(email);}
   catch(e){return {ok:false,message:e?.message||'Could not send confirmation email.'};}
 });
+let signInAttempt;
+ipcMain.handle('chemez:sign-in-cancel', event => {trusted(event);signInAttempt?.abort();});
 ipcMain.handle('chemez:sign-in', async (event, method, credentials) => {
   trusted(event);
-  let historyPayload={};
-  sessionExpired=false;
+  signInAttempt?.abort();
+  const attempt=signInAttempt=new AbortController();
+  let identity,historyPayload={};
   try{
-    if(method==='google'){
-      googleIdentity=await require('./google-auth.cjs').googleSignIn(url=>shell.openExternal(url),'google');
-      historyPayload={subject:googleIdentity.subject,token:googleIdentity.token};
-    }else if(method==='email'){
-      if(credentials&&typeof credentials==='object'){
-        googleIdentity=await require('./google-auth.cjs').emailSignIn({email:credentials.email,password:credentials.password,mode:credentials.mode==='signup'?'signup':'login'});
-      }else{
-        googleIdentity=await require('./google-auth.cjs').googleSignIn(url=>shell.openExternal(url),'email');
-      }
-      historyPayload={subject:googleIdentity.subject,token:googleIdentity.token};
-    }else if(method==='publik'){
-      const publikSession=await publik.ensureSignedIn(publikUI);
-      await backendReady;await connectPublikIfUnset();
-      historyPayload=publikHistorySession(publikSession)||{};
-    }else return {ok:false,message:'Unknown sign-in method.'};
+    const auth=require('./google-auth.cjs');
+    if(method==='google')identity=await auth.googleSignIn(url=>shell.openExternal(url),'google',attempt.signal);
+    else if(method==='email'){
+      identity=credentials&&typeof credentials==='object'
+        ?await auth.emailSignIn({email:credentials.email,password:credentials.password,mode:credentials.mode==='signup'?'signup':'login'})
+        :await auth.googleSignIn(url=>shell.openExternal(url),'email',attempt.signal);
+    }else if(method==='publik')historyPayload=publikHistorySession(await publik.ensureSignedIn(cancellablePublikUI))||{};
+    else return {ok:false,message:'Unknown sign-in method.'};
+    if(attempt.signal.aborted)return {ok:false,code:'CANCELLED',message:'Sign-in was cancelled.'};
+    if(identity)historyPayload={subject:identity.subject,token:identity.token};
   }catch(e){
-    return {ok:false,...(e?.code?{code:e.code}:{}),message:e?.message||'Sign-in did not finish. Try again.'};
+    const offline=e?.message==='fetch failed'||e?.name==='TimeoutError';
+    return {ok:false,...(typeof e?.code==='string'?{code:e.code}:{}),message:offline?'ChemEZ needs internet to sign in. Check your connection and try again.':e?.message||'Sign-in did not finish. Try again.'};
   }
-  await callBackend('POST','/history/session',historyPayload);
-  if(method==='google'||method==='email'){
-    await writeSession(googleIdentity);
-  }else{
-    googleIdentity=undefined;
-    await clearSession();
+  // Nothing about the previous account changes until the backend has opened the new one.
+  try{
+    activeRequest?.abort();
+    await setHistorySession(historyPayload);
+  }catch(e){return {ok:false,message:e?.message||'Sign-in did not finish. Try again.'};}
+  try{
+    clearTimeout(refreshTimer);
+    googleIdentity=identity;accountSubject=historyPayload.subject||null;sessionExpired=false;signInOffline=false;
+    if(accountSubject)await accountData.switchKeys(accountSubject);
+    if(method==='publik'){
+      // No key of their own on this computer: Publik's AI is what they signed in for.
+      const state=await (await callBackend('GET','/config')).json();
+      if(!(state.ready??state.has_key))publik.setChoice('publik');
+      await connectPublikIfUnset();
+    }
+    if(identity)await writeSession(identity);else await clearSession();
+    await writeAccount({method,subject:accountSubject});
+    scheduleRefresh();
+    return {ok:true,config:await (await callBackend('GET','/config')).json()};
+  }catch{
+    // Half-switched is not signed in: never leave one person's keys with another's chats.
+    await endSession();
+    return {ok:false,signed_out:true,message:'Sign-in did not finish. Try again.'};
   }
-  await writeAccount({method});
-  return {ok:true,config:await (await callBackend('GET','/config')).json()};
 });
+// Returning Google and email users: use the saved session, renewing it first when it has run out.
+async function restoreSession(){
+  let identity=readSession();
+  if(!identity){sessionExpired=true;return;}
+  if(identity.expires<=Date.now()+60000&&identity.cookie){
+    try{
+      const next=await require('./google-auth.cjs').refreshSession(identity.cookie);
+      if(next.subject!==identity.subject){sessionExpired=true;return clearSession();}
+      identity={...identity,...next};await writeSession(identity);
+    }catch(error){if(error?.code!=='SESSION_ENDED'){signInOffline=true;return;}}
+  }
+  if(identity.expires<=Date.now()){sessionExpired=true;return clearSession();}
+  try{
+    await setHistorySession({subject:identity.subject,token:identity.token});
+    await accountData.switchKeys(identity.subject);
+    googleIdentity=identity;accountSubject=identity.subject;
+    scheduleRefresh();
+  }catch{sessionExpired=true;}
+}
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance',() => {if(window){window.restore();window.focus();}});
@@ -603,17 +724,14 @@ else {
     const skipGate=process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.PUBLIK_SELF_TEST;
     let gate=Promise.resolve();
     if(!skipGate&&savedMethod==='publik'){
-      gate=publik.ensureSignedIn(publikUI).then(async publikSession=>{await backendReady;await connectPublikIfUnset();const session=publikHistorySession(publikSession);if(session)await callBackend('POST','/history/session',session);}).catch(()=>{});
-    }else if(!skipGate&&(savedMethod==='google'||savedMethod==='email')){
-      const restored=readSession();
-      if(restored&&restored.expires>Date.now()){
-        googleIdentity=restored;
-        gate=backendReady.then(()=>callBackend('POST','/history/session',{subject:restored.subject,token:restored.token})).catch(()=>{googleIdentity=undefined;sessionExpired=true;});
-      }else if(restored){
-        sessionExpired=true;
-        gate=clearSession();
-      }
-    }
+      gate=publik.ensureSignedIn(publikUI).then(async publikSession=>{
+        const session=publikHistorySession(publikSession);
+        if(session){await setHistorySession(session);await accountData.switchKeys(session.subject);accountSubject=session.subject;}
+        await connectPublikIfUnset();
+      }).catch(()=>{});
+    }else if(!skipGate&&(savedMethod==='google'||savedMethod==='email'))gate=restoreSession();
+    // A profile saved from another computer is fetched before the first screen, so About you is not asked twice.
+    gate=gate.then(async()=>{if(accountSubject&&!readProfile())await pullProfileFromCloud();}).catch(()=>{});
     gate.then(()=>{if(window&&!window.isDestroyed())loadApp();});
     updater.start();
     appTray = createAppTray({

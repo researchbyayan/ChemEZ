@@ -1,0 +1,8 @@
+# Send Docker only what the image needs (never .env files, node_modules or tokens).
+*
+!core/backend
+!server
+**/__pycache__
+**/.env*
+core/backend/tests
+server/tests

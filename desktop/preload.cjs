@@ -3,6 +3,7 @@ contextBridge.exposeInMainWorld('chemez', {
   platform: process.platform,
   account: () => ipcRenderer.invoke('chemez:account'),
   signIn: (method, credentials) => ipcRenderer.invoke('chemez:sign-in', method, credentials),
+  cancelSignIn: () => ipcRenderer.invoke('chemez:sign-in-cancel'),
   resetPassword: email => ipcRenderer.invoke('chemez:auth-reset-password', email),
   sendVerificationEmail: email => ipcRenderer.invoke('chemez:auth-verify-email', email),
   signOut: () => ipcRenderer.invoke('chemez:sign-out'),

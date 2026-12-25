@@ -804,3 +804,27 @@ test('a failed account check shows sign-in instead of silently bypassing it',asy
   await expect(dialog).toBeVisible();await expect(dialog.getByRole('status')).toContainText('could not be checked');
   await page.keyboard.press('Escape');await expect(dialog).toBeVisible();
 });
+
+test('required sign-in survives repeated Escape and the search shortcut',async({page})=>{
+  await mockDesktop(page);await page.addInitScript(()=>{window.chemez.account=async()=>({method:null,google_ready:true});});
+  await page.goto('/');const dialog=page.getByRole('dialog',{name:'Sign in to ChemEZ',exact:true});await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button').first()).toHaveAccessibleName(/Sign in with Publik/);
+  await page.keyboard.press('Escape');await page.keyboard.press('Escape');await page.keyboard.press('ControlOrMeta+k');
+  await expect(dialog).toBeVisible();await expect(page.getByRole('dialog',{name:/Search/})).toHaveCount(0);
+});
+
+test('deleting the account needs DELETE typed, and a failure is shown instead of success',async({page})=>{
+  await mockDesktop(page);await page.addInitScript(()=>{
+    const w=window as unknown as {deletes:string[]};w.deletes=[];
+    window.chemez.account=async()=>({method:'publik',google_ready:true});
+    window.chemez.deleteAccount=async text=>{w.deletes.push(text);return {ok:false,message:'Your account was not deleted. Try again.'};};
+  });
+  await page.goto('/');await page.getByRole('button',{name:'Account',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Account',exact:true});await expect(dialog).toBeVisible();
+  await dialog.getByRole('button',{name:/Delete.*account/i}).first().click();
+  const confirm=dialog.locator('.confirm-actions button.danger');await expect(confirm).toBeDisabled();
+  await dialog.getByLabel('Type DELETE to confirm').fill('delete');await expect(confirm).toBeDisabled();
+  await dialog.getByLabel('Type DELETE to confirm').fill('DELETE');await dialog.screenshot({path:'test-results/account-delete.png'});await confirm.click();
+  await expect(dialog).toContainText('Your account was not deleted');
+  expect(await page.evaluate(()=>(window as unknown as {deletes:string[]}).deletes)).toEqual(['DELETE']);
+});
