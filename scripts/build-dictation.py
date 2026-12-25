@@ -111,7 +111,7 @@ def check_program(folder, name, sample, target):
             return
     started = time.time()
     result = subprocess.run(
-        [str(folder / name), "-m", MODEL, "-f", "-", "-nt", "-np", "-l", "en"],
+        [str(folder / name), "-m", MODEL, "-f", "-", "-of", "text", "-nt", "-np", "-l", "en"],
         cwd=folder, input=sample.read_bytes(), capture_output=True, timeout=120,
     )
     text = " ".join(result.stdout.decode("utf-8").split())

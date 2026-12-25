@@ -23,8 +23,9 @@ function ownCopy({userData,resources}){
 function run(binary,model,wav,timeoutMs){
   return new Promise((resolve,reject)=>{
     // Running beside the model and sending the sound through stdin keeps user names with special characters out of
-    // the arguments, and the recording is never written to disk.
-    const child=spawn(binary,['-m',path.basename(model),'-f','-','-nt','-np','-l','en'],{cwd:path.dirname(model),stdio:['pipe','pipe','ignore'],windowsHide:true});
+    // the arguments, and the recording is never written to disk. Without an output name (-of), whisper-cli prints
+    // nothing at all for sound from stdin; no file is written, because no file format is asked for.
+    const child=spawn(binary,['-m',path.basename(model),'-f','-','-of','text','-nt','-np','-l','en'],{cwd:path.dirname(model),stdio:['pipe','pipe','ignore'],windowsHide:true});
     const parts=[];
     const timer=setTimeout(()=>{child.kill('SIGKILL');reject(new Error('Dictation took too long. Try a shorter recording.'));},timeoutMs);
     child.stdout.on('data',part=>parts.push(part));

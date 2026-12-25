@@ -13,6 +13,7 @@ test.before(()=>{
  fs.writeFileSync(path.join(dist,'whisper-cli'),`#!/bin/sh
 [ -f fail ] && exit 3
 [ -f slow ] && exec sleep 20
+case "$*" in *'-f - -of text '*) ;; *) exit 0;; esac # prints nothing without -of, like the real one
 n=$(wc -c | tr -d ' ')
 echo " heard $n"; echo; echo "[BLANK_AUDIO]"; [ -f "$2" ] && echo " with $2 $3 $4"
 `,{mode:0o755});
