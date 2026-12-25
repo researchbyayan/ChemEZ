@@ -42,7 +42,9 @@ minutes, that it is still open. The report has a random install number, the app 
 the operating system and processor type, never conversation text.
 
 The installed app may download its chemistry engine from Hugging Face on first launch.
-That request sends no conversation data.
+That request sends no conversation data. If you set up dictation, its speech files
+are downloaded from Hugging Face too. Recordings are turned into text on your computer,
+are not uploaded and are not written to disk.
 
 Deleting a chat removes its local messages, searchable records and derived library
 entries. It does not erase data already sent to a provider, exported files,

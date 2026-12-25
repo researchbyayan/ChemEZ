@@ -24,6 +24,7 @@ import {AboutYou} from './AboutYou';
 import {AccountDialog} from './AccountDialog';
 import {LegalModal} from './LegalModal';
 import {LEGAL_VERSION} from './legal';
+import {DictationSetup} from './DictationSetup';
 import {startVoiceRecording,type VoiceRecorder} from './recorder';
 import {GlassEdges,storedGlassMode,type GlassMode} from './GlassEdges';
 import {Wordmark} from './Wordmark';
@@ -208,6 +209,8 @@ export default function App(){
   const assignFolder=(chatId:string,folder:string)=>{setChatFolders(prev=>{const next={...prev};if(folder)next[chatId]=folder;else delete next[chatId];return next;});setChatMenu(null);};
   const [voiceState,setVoiceState]=useState<'idle'|'recording'|'transcribing'>('idle');
   const recorderRef=useRef<VoiceRecorder|null>(null);
+  const [dictationOpen,setDictationOpen]=useState(false);
+  const dictationNotice=useCallback((text:string)=>setToast({text}),[]);
   const toggleVoice=async()=>{
     if(voiceState==='transcribing')return;
     if(voiceState==='recording'){
@@ -228,6 +231,7 @@ export default function App(){
       return;
     }
     try{
+      if(window.chemez.dictation&&(await window.chemez.dictation()).state!=='ready'){setDictationOpen(true);return;}
       recorderRef.current=await startVoiceRecording();
       setVoiceState('recording');
     }catch(e){
@@ -604,6 +608,7 @@ export default function App(){
       {help&&<Dialog title="Keyboard shortcuts" onClose={()=>setHelp(false)}><dl className="shortcut-list">{[['Search all chats','⌘ / Ctrl + K'],['New conversation','⌘ / Ctrl + Shift + O'],['Keyboard shortcuts','⌘ / Ctrl + /'],['Send question','Enter'],['New line','Shift + Enter'],['Edit last question','↑ in an empty composer'],['Close a dialog or menu','Esc']].map(([action,key])=><div key={action}><dt>{action}</dt><dd><kbd>{key}</kbd></dd></div>)}</dl><p className="muted">Paste or drop PNG, JPEG and WebP images into the composer.</p></Dialog>}
       {preview&&<Dialog title="Image preview" className="image-dialog" onClose={()=>setPreview(null)}><div className="image-viewer"><img style={{width:`${zoom}%`}} src={preview.dataUrl||`data:${preview.mime};base64,${preview.data}`} alt="Attached image"/></div><label className="zoom-control">Zoom <input type="range" aria-label="Image zoom" min="50" max="200" step="10" value={zoom} onChange={event=>setZoom(Number(event.target.value))}/><span>{zoom}%</span></label></Dialog>}
       <EngineSetup onReady={()=>loadStartup(true)}/>
+      <DictationSetup open={dictationOpen} onOpenChange={setDictationOpen} onNotice={dictationNotice}/>
       {toast&&<div className="toast" role="status"><span>{toast.text}</span>{toast.undo&&<button onClick={()=>{toast.undo?.();setToast(null);}}>Undo</button>}<button aria-label="Dismiss notification" onClick={()=>setToast(null)}><i className="fas fa-times" aria-hidden="true"/></button></div>}
     </div>
   </>;

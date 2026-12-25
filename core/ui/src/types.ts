@@ -29,6 +29,7 @@ export interface UserProfile{
   consent_at:string;
   updates_opt_in:boolean;
 }
+export interface DictationState {state:'ready'|'missing'|'unavailable'|'downloading'|'checking'|'unpacking'|'error';percent?:number;received?:number;total?:number;message?:string}
 export interface EngineState {state:'ready'|'downloading'|'checking'|'unpacking'|'error';percent?:number;received?:number;total?:number;message?:string}
 export interface Bridge {
   platform?:string;
@@ -59,7 +60,9 @@ export interface Bridge {
   request(command:'rewindConversation',payload:{id:string;before_message_id:string}):Promise<{id:string;messages:Message[]}>;
   windowAction(action:'minimize'|'toggle-maximize'|'toggle-fullscreen'|'close'|'repaint'):Promise<boolean>;
   zoom?(action:'in'|'out'|'reset'):Promise<number>;
-  whisperStatus?():Promise<{available:boolean;model:string|null}>;
+  dictation?():Promise<DictationState>;
+  installDictation?():Promise<DictationState>;
+  onDictation?(callback:(value:DictationState)=>void):()=>void;
   transcribe?(wavBase64:string):Promise<{text:string}>;
   onShellAction?(listener:(action:'new-chat'|'quick-ask'|'session-expired')=>void):()=>void;
   account?():Promise<{method:'google'|'email'|'publik'|'test'|null;account_key?:string;google_ready:boolean;profile_complete?:boolean;name?:string;email?:string;expired?:boolean;offline?:boolean}>;

@@ -1,6 +1,5 @@
 const { app, BrowserWindow, ipcMain, dialog, globalShortcut, Menu, nativeTheme, nativeImage, Notification, safeStorage, screen, shell, Tray } = require('electron');
 const { readWindowState, attachWindowState, createAppTray } = require('./shell-ux.cjs');
-const whisper = require('./whisper.cjs');
 const { spawn } = require('node:child_process');
 const { randomBytes, createHash } = require('node:crypto');
 const http = require('node:http');
@@ -353,13 +352,16 @@ ipcMain.handle('chemez:zoom', (event, action) => {
   if (action === 'reset') return windowStateController.setZoom(1);
   return current;
 });
-ipcMain.handle('chemez:whisper-status', (event) => {
-  trusted(event);
-  return whisper.whisperStatus({ userDataDir: app.getPath('userData'), resourcesPath: process.resourcesPath });
+// Dictation runs on this computer. Its files are downloaded only when the person asks for them (whisper.cjs).
+const dictation = require('./whisper.cjs').createDictation({
+  userData:app.getPath('userData'), resources:process.resourcesPath,
+  send:value => { if (window && !window.isDestroyed()) window.webContents.send('chemez:dictation-state',value); }
 });
+ipcMain.handle('chemez:dictation', event => { trusted(event); return dictation.status(); });
+ipcMain.handle('chemez:dictation-install', event => { trusted(event); return dictation.install(); });
 ipcMain.handle('chemez:transcribe', async (event, wavBase64) => {
   trusted(event);
-  const text = await whisper.transcribeWav({ wavBase64, userDataDir: app.getPath('userData'), resourcesPath: process.resourcesPath });
+  const text = await dictation.transcribe(wavBase64);
   return { text };
 });
 function createWindow() {
@@ -816,5 +818,5 @@ else {
   }).catch(error=>{dialog.showErrorBox('ChemEZ could not start',error.message);app.quit();});
   app.on('will-quit',() => {try{globalShortcut.unregisterAll();}catch{}});
   app.on('window-all-closed',() => app.quit());
-  app.on('before-quit',() => {stopping=true;engine.dispose();activeRequest?.abort();child?.kill();if(appTray){appTray.destroy();appTray=null;}});
+  app.on('before-quit',() => {stopping=true;engine.dispose();dictation.dispose();activeRequest?.abort();child?.kill();if(appTray){appTray.destroy();appTray=null;}});
 }

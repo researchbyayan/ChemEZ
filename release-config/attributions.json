@@ -35,6 +35,28 @@
       ]
     },
     {
+      "id": "whisper-cpp",
+      "name": "whisper.cpp",
+      "url": "https://github.com/ggml-org/whisper.cpp",
+      "group": "software",
+      "license": "MIT",
+      "note": "Offline dictation, version 1.9.6; downloaded only when dictation is set up.",
+      "licenseFiles": [
+        "licenses/whisper.cpp-LICENSE.txt"
+      ]
+    },
+    {
+      "id": "openai-whisper",
+      "name": "OpenAI Whisper tiny.en",
+      "url": "https://github.com/openai/whisper",
+      "group": "software",
+      "license": "MIT",
+      "note": "Speech model for offline dictation, converted by the whisper.cpp project; downloaded only when dictation is set up.",
+      "licenseFiles": [
+        "licenses/openai-whisper-LICENSE.txt"
+      ]
+    },
+    {
       "id": "vitrio",
       "name": "Vitrio",
       "url": "https://github.com/eamonliu/vitrio",

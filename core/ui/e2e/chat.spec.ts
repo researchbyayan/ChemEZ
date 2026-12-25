@@ -936,3 +936,31 @@ test('the window can be minimized or closed while the engine downloads',async({p
   await setup.getByRole('button',{name:'Minimize'}).click();await setup.getByRole('button',{name:'Close ChemEZ'}).click();
   expect(await page.evaluate(()=>(window as unknown as {actions:string[]}).actions)).toEqual(['minimize','close']);
 });
+
+type DictationMock={chemez:Record<string,unknown>;push:(value:unknown)=>void;installs:number};
+test('the microphone offers the dictation download first, shows progress and says when it is ready',async({page})=>{
+  await mockDesktop(page);
+  await page.addInitScript(()=>{
+    const w=window as unknown as DictationMock;let state:unknown={state:'missing',total:33000000},send:(value:unknown)=>void=()=>{};
+    w.installs=0;w.push=next=>{state=next;send(next);};
+    w.chemez.dictation=async()=>state;
+    w.chemez.onDictation=(callback:(value:unknown)=>void)=>{send=callback;return()=>{send=()=>{};};};
+    w.chemez.installDictation=()=>{w.installs++;return new Promise(()=>{});};
+  });
+  const push=(value:unknown)=>page.evaluate(next=>(window as unknown as DictationMock).push(next),value);
+  const installs=()=>page.evaluate(()=>(window as unknown as DictationMock).installs);
+  await page.goto('/');
+  const dialog=page.getByRole('dialog',{name:'Set up dictation',exact:true}),mic=page.getByRole('button',{name:'Voice dictation',exact:true});
+  await mic.click();await expect(dialog).toContainText('about 33 MB');expect(await installs()).toBe(0);
+  await page.screenshot({path:'test-results/dictation-setup.png'});
+  await dialog.getByRole('button',{name:'Not now'}).click();await expect(dialog).toHaveCount(0);
+  await mic.click();await dialog.getByRole('button',{name:'Download',exact:true}).click();
+  await expect(dialog.getByRole('status')).toHaveText('Downloading…');expect(await installs()).toBe(1);
+  await push({state:'downloading',percent:50,received:16500000,total:33000000});await expect(dialog).toContainText('17 of 33 MB · 50%');
+  await page.screenshot({path:'test-results/dictation-progress.png'});
+  await push({state:'error',total:33000000,message:'The download stopped.'});await expect(dialog.getByRole('status')).toHaveText('The download stopped.');
+  await dialog.getByRole('button',{name:'Try again'}).click();expect(await installs()).toBe(2);
+  await dialog.getByRole('button',{name:'Continue in background'}).click();await expect(dialog).toHaveCount(0);
+  await push({state:'ready'});await expect(page.getByText('Dictation is ready.')).toBeVisible();
+  await push({state:'unavailable'});await mic.click();await expect(dialog).toContainText('not available for this computer yet');
+});

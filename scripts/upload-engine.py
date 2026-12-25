@@ -61,7 +61,7 @@ def status_of(error):
     return getattr(getattr(error, "response", None), "status_code", None)
 
 
-def upload(api, repo, archive, remote, engine):
+def upload(api, repo, archive, remote, engine, what="engine"):
     from huggingface_hub.errors import RepositoryNotFoundError
 
     missing = (
@@ -82,7 +82,7 @@ def upload(api, repo, archive, remote, engine):
                 path_in_repo=remote,
                 repo_id=repo,
                 repo_type="model",
-                commit_message=f"Add ChemEZ engine {engine['target']} {engine['sha256'][:12]}",
+                commit_message=f"Add ChemEZ {what} {engine['target']} {engine['sha256'][:12]}",
             )
             print(f"Uploaded {remote} to {repo} ({engine['size']} bytes).")
             return

@@ -93,6 +93,13 @@ The CI matrix builds Apple Silicon macOS, Intel macOS, x64 Windows, and x64 Linu
 natively. Windows/Linux and Apple Silicon results are unverified until that CI
 runs. A build on Intel macOS does not validate an Apple Silicon binary.
 
+### Dictation files
+
+Dictation uses whisper.cpp and the tiny.en model. They are not in the installer: the app downloads them from
+the same Hugging Face repo when someone first selects the microphone. To publish them, start the native build
+workflow by hand with "dictation" ticked. It runs `scripts/build-dictation.py` for each system, which prints an
+entry to paste into `desktop/dictation-files.cjs`. A system without an entry says dictation is not available yet.
+
 ### Bundled or downloaded engine
 
 `scripts/stage-engine.mjs` packages the chemistry engine in one of two ways:

@@ -5,10 +5,44 @@ on:
     # also publishes a GitHub release that installed copies update from.
   pull_request:
   workflow_dispatch:
+    inputs:
+      dictation:
+        description: Only build the dictation files and upload them to Hugging Face
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
+  # Run by hand, and only for a new whisper.cpp or speech model: installers point at the uploaded files.
+  dictation:
+    if: github.event_name == 'workflow_dispatch' && inputs.dictation
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Builds both Mac versions, because Apple silicon machines are often unavailable.
+          - os: macos-15-intel
+            targets: mac-x64 mac-arm64
+          - os: windows-latest
+            targets: windows-x64
+          - os: ubuntu-22.04
+            targets: linux-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --quiet huggingface_hub==0.36.0
+      - name: Build, test and upload
+        shell: bash
+        run: for target in ${{ matrix.targets }}; do python scripts/build-dictation.py "$target" --upload || exit 1; done
+        env:
+          CHEMEZ_ENGINE_REPO: ${{ vars.HF_ENGINE_REPO }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
   checks:
+    if: ${{ !inputs.dictation }}
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
@@ -28,6 +62,7 @@ jobs:
       - run: npm ci --prefix cloud/history
       - run: npm run test:cloud
   desktop:
+    if: ${{ !inputs.dictation }}
     strategy:
       fail-fast: false
       matrix:

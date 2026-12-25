@@ -17,7 +17,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
   },
   {
     heading: 'Where your data goes',
-    body: 'Your account, profile, chats, compressed images, and encrypted keys are stored with Neon. If you sign in with Google, Google handles sign-in. If you sign in with Publik, Publik handles your Publik account and usage percentage. Your questions and up to 24 recent chat messages are sent to the AI provider you choose to generate answers. The app downloads its chemistry engine from Hugging Face, which sees your computer’s IP address like any download site.',
+    body: 'Your account, profile, chats, compressed images, and encrypted keys are stored with Neon. If you sign in with Google, Google handles sign-in. If you sign in with Publik, Publik handles your Publik account and usage percentage. Your questions and up to 24 recent chat messages are sent to the AI provider you choose to generate answers. The app downloads its chemistry engine, and the dictation files if you set up dictation, from Hugging Face, which sees your computer’s IP address like any download site.',
   },
   {
     heading: 'Security',

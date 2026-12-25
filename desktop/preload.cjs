@@ -40,7 +40,13 @@ contextBridge.exposeInMainWorld('chemez', {
   appearance: () => ipcRenderer.invoke('chemez:appearance'),
   windowAction: action => ipcRenderer.invoke('chemez:window', action),
   zoom: action => ipcRenderer.invoke('chemez:zoom', action),
-  whisperStatus: () => ipcRenderer.invoke('chemez:whisper-status'),
+  dictation: () => ipcRenderer.invoke('chemez:dictation'),
+  installDictation: () => ipcRenderer.invoke('chemez:dictation-install'),
+  onDictation: (callback) => {
+    const listener = (_event, value) => callback(value);
+    ipcRenderer.on('chemez:dictation-state', listener);
+    return () => ipcRenderer.removeListener('chemez:dictation-state', listener);
+  },
   transcribe: wavBase64 => ipcRenderer.invoke('chemez:transcribe', wavBase64),
   onShellAction: (callback) => {
     const listener = (_event, value) => callback(value);

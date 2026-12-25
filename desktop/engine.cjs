@@ -1,6 +1,7 @@
 'use strict';
 // The chemistry engine (Python and RDKit) is either bundled in resources/backend, or fetched on first launch when
 // that folder holds an engine.json instead. This file knows nothing about Electron.
+// whisper.cjs uses the same steps for the optional dictation files, in <userData>/dictation.
 //   <userData>/engine/<sha256>/        : an installed engine; .chemez-engine.json inside marks it complete
 //   <userData>/engine/<sha256>.part    : a download that can be resumed
 //   <userData>/engine/.unpack-<8 hex>/ : being unpacked; renamed into place when complete
@@ -52,17 +53,20 @@ function systemTar(platform,env=process.env){
  * @param userData  the app's data folder
  * @param packaged  false in development, where nothing is ever downloaded
  * @param send      receives each state change
+ * @param pack      another download with the same steps: {manifest, folder, exe, name}. Its ensure() rejects on a
+ *                  problem instead of waiting for retry().
  * @param options   test hooks: allowHttp, stallMs, throttleMs, retryDelays, freeSpace, tar
  */
-function createEngine({resources,userData,packaged=true,platform=process.platform,archive,fetchImpl=(...args)=>fetch(...args),send=()=>{},options={}}){
+function createEngine({resources,userData,packaged=true,platform=process.platform,archive,fetchImpl=(...args)=>fetch(...args),send=()=>{},pack,options={}}){
   const {allowHttp=false,stallMs=30000,throttleMs=200,retryDelays=[2000,5000],tar=systemTar(platform),
     freeSpace=async folder=>{const s=await fs.statfs(folder);return s.bavail*s.bsize;}}=options;
-  const exeName=platform==='win32'?'chemez-backend.exe':'chemez-backend';
-  let raw=null;
-  if(packaged)try{raw=readFileSync(path.join(resources,'engine.json'),'utf8');}catch(error){if(error.code!=='ENOENT')raw='';}
+  const exeName=(pack?.exe??'chemez-backend')+(platform==='win32'?'.exe':'');
+  const say=error=>{const {message}=plain(error);return pack?message.replaceAll('chemistry engine',pack.name):message;};
+  let raw=pack?JSON.stringify(pack.manifest):null;
+  if(packaged&&!pack)try{raw=readFileSync(path.join(resources,'engine.json'),'utf8');}catch(error){if(error.code!=='ENOENT')raw='';}
   const managed=raw!==null;
   const manifest=managed?parseManifest(raw):null;
-  const base=path.join(userData,'engine');
+  const base=path.join(userData,pack?.folder??'engine');
   const home=manifest&&path.join(base,manifest.sha256);
   const part=manifest&&home+'.part';
   const quit=new AbortController();
@@ -269,14 +273,18 @@ function createEngine({resources,userData,packaged=true,platform=process.platfor
       if(quit.signal.aborted)return stop();
       quit.signal.addEventListener('abort',stop,{once:true});
       wake=()=>{wake=null;quit.signal.removeEventListener('abort',stop);set({state:'checking'});resolve();};
-      set({state:'error',message:plain(error).message});
+      set({state:'error',message:say(error)});
     });
   }
   async function run(){
     for(;;){
       quit.signal.throwIfAborted();
       try{await install();quit.signal.throwIfAborted();set({state:'ready'});return executable();}
-      catch(error){quit.signal.throwIfAborted();await failed(error);}
+      catch(error){
+        quit.signal.throwIfAborted();
+        if(pack){const message=say(error);set({state:'error',message});throw new EngineError(plain(error).code,message);}
+        await failed(error);
+      }
     }
   }
   return {
