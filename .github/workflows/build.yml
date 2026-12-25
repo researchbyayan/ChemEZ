@@ -25,6 +25,7 @@ jobs:
       - run: npm run check
       - run: npm run test:images
       - run: python -m pytest server/tests -q
+      - run: npm ci --prefix cloud/history
       - run: npm run test:cloud
   desktop:
     strategy:
