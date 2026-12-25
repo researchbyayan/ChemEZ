@@ -27,7 +27,7 @@ function run(binary,model,wav,timeoutMs){
     // nothing at all for sound from stdin; no file is written, because no file format is asked for.
     const child=spawn(binary,['-m',path.basename(model),'-f','-','-of','text','-nt','-np','-l','en'],{cwd:path.dirname(model),stdio:['pipe','pipe','ignore'],windowsHide:true});
     const parts=[];
-    const timer=setTimeout(()=>{child.kill('SIGKILL');reject(new Error('Dictation took too long. Try a shorter recording.'));},timeoutMs);
+    const timer=setTimeout(()=>{child.kill('SIGKILL');reject(new Error('Dictation took too long. Try a shorter recording.'));},timeoutMs+wav.length/32); // plus the length of the recording
     child.stdout.on('data',part=>parts.push(part));
     child.stdin.on('error',()=>{}); // it stopped early; the exit code says so
     child.on('error',()=>{clearTimeout(timer);reject(new Error('Dictation could not start. Restart ChemEZ and try again.'));});

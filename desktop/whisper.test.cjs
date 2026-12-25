@@ -3,7 +3,7 @@ const fs=require('node:fs');const os=require('node:os');const path=require('node
 const {createHash,randomBytes}=require('node:crypto');const {execFileSync}=require('node:child_process');
 const {systemTar}=require('./engine.cjs');const {createDictation,MODEL_NAME}=require('./whisper.cjs');
 const skip=process.platform==='win32'&&'the stand-in program is a shell script';
-const wav=Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVE'),randomBytes(200_000)]);
+const wav=Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVE'),randomBytes(20_000)]);
 const none=()=>null;
 let root,archive,entry;
 test.before(()=>{
@@ -58,7 +58,7 @@ test('a changed file is refused',{skip},async t=>{
  assert.match((await c.dictation.install()).message,/speech model was damaged/);assert.ok(!fs.existsSync(c.home));
 });
 test('a program that fails or hangs ends with a plain message',{skip},async t=>{
- const c=await setup(t,full,{timeoutMs:5000});await c.dictation.install();
+ const c=await setup(t,full,{timeoutMs:3000});await c.dictation.install();
  fs.writeFileSync(path.join(c.home,'fail'),'');await assert.rejects(c.dictation.transcribe(wav.toString('base64')),/could not turn this recording/);
  fs.rmSync(path.join(c.home,'fail'));fs.writeFileSync(path.join(c.home,'slow'),'');
  await assert.rejects(c.dictation.transcribe(wav.toString('base64')),/took too long/);
