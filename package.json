@@ -109,6 +109,11 @@
         }
       ],
       "hardenedRuntime": true,
+      "entitlements": "release-config/entitlements.mac.plist",
+      "entitlementsInherit": "release-config/entitlements.mac.plist",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "ChemEZ records your voice only when you use dictation. The recording stays on this computer."
+      },
       "minimumSystemVersion": "14.0"
     },
     "win": {

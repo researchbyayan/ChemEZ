@@ -21,10 +21,28 @@ The installed app asks GitHub for the latest ChemEZ release at launch and every 
 hours. That request sends no conversation data; downloading an update happens only
 when you click **Update**.
 
-ChemEZ does not include analytics, remote fonts, automatic cloud conversation sync,
-or remote error reporting. Optional evaluation capture is a developer-only explicit
+Apart from the Publik report described below, ChemEZ does not include analytics, remote
+fonts or remote error reporting. Optional evaluation capture is a developer-only explicit
 environment setting; it writes test prompts and outputs to a local folder. It must
 stay disabled when handling private user conversations.
+
+Study data (flashcards, quizzes, Guide Me questions and progress) stays in the same
+local database and is not synced. Making cards or quizzes and having Guide Me answers
+checked sends that text to your selected provider.
+
+## Accounts and cloud sync
+
+While you are signed in, ChemEZ syncs your profile, your chats and compressed copies
+of attached images to its online database, hosted by Neon, so they are available when
+you sign in on another computer. Requests use HTTPS. Chats are not end-to-end encrypted.
+API keys are not synced. Google handles Google sign-in, and Publik handles Publik sign-in.
+
+With Publik, the app also reports to Publik that ChemEZ was opened and, every 30
+minutes, that it is still open. The report has a random install number, the app version,
+the operating system and processor type, never conversation text.
+
+The installed app may download its chemistry engine from Hugging Face on first launch.
+That request sends no conversation data.
 
 Deleting a chat removes its local messages, searchable records and derived library
 entries. It does not erase data already sent to a provider, exported files,

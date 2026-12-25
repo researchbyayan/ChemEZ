@@ -6,6 +6,8 @@ test('stable updates select exact platform assets and compare numeric versions',
  assert.equal(newer('1.10.0','1.9.0'),true);
  assert.equal(selectUpdate(release('ChemEZ-1.2.0-mac-arm64.dmg'),'1.0.0','darwin','arm64').status,'available');
  assert.equal(selectUpdate(release('ChemEZ-1.2.0-win-x64.exe'),'1.0.0','win32','x64').status,'available');
+ assert.equal(selectUpdate(release('ChemEZ-1.2.0-linux-x86_64.AppImage'),'1.0.0','linux','x64').status,'available');
+ assert.throws(()=>selectUpdate(release('ChemEZ-1.2.0-linux-x86_64.AppImage'),'1.0.0','linux','arm64'));
  assert.equal(selectUpdate(release('ignored'),'1.2.0','darwin','x64').status,'current');
  assert.throws(()=>selectUpdate(release('ChemEZ-1.2.0-mac-x64.dmg','https://evil.invalid/file'),'1.0.0','darwin','x64'));
  assert.throws(()=>selectUpdate(release('ChemEZ-1.2.0-mac-arm64.dmg'),'1.0.0','darwin','x64'));

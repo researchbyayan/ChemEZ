@@ -1,0 +1,96 @@
+/* Home screen: the Study cards under the message box. The page layout around them is in chat-layout.css. */
+.home-start{position:relative;z-index:2;flex:none;width:100%;max-width:830px;margin:0 auto auto;padding:0 28px 28px;container-type:inline-size;animation:rise .6s var(--ease-out) .18s both}
+.home-connect{display:flex;align-items:center;gap:12px;margin-bottom:12px;padding:8px 8px 8px 16px;border:1px solid #9aefae2e;border-radius:14px;background:#9aefae0d}
+.home-connect>i{color:var(--green);font-size:13px}
+.home-connect p{flex:1;margin:0;font-size:12.5px;line-height:1.5;color:#cfe0d5}
+:root .app-shell .home-connect button{flex:none;min-height:34px;padding:0 14px;border:1px solid #9aefae40!important;border-radius:10px;background:#9aefae1f!important;font-size:12.5px;font-weight:500;color:#d9f7e2}
+:root .app-shell .home-connect button:hover{background:#9aefae33!important}
+
+.home-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+:root .app-shell .home-card{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:0;min-width:0;padding:7px 7px 12px;border:1px solid #ffffff17!important;border-radius:15px;background:#0d1511b8!important;box-shadow:none!important;text-align:left;transition:transform .18s var(--ease-out),border-color .18s,background-color .18s}
+:root .app-shell .home-card:hover{transform:translateY(-2px);border-color:#9aefae66!important;background:#13211ac7!important}
+:root .app-shell .home-card:active{transform:none}
+:root .app-shell .home-card:focus-visible,:root .app-shell .home-connect button:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.home-text{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 6px 0}
+.home-text b{font-size:13.5px;font-weight:600;line-height:1.35;color:#eef6f0}
+.home-text small{font-size:12px;line-height:1.4;color:#a3b2a9}
+
+/* Pictures. Only transform and opacity move, so they stay on the compositor. */
+.home-picture{position:relative;display:block;flex:none;width:100%;aspect-ratio:3/2;overflow:hidden;border-radius:10px;background:linear-gradient(160deg,#1d4431,#122a1e 60%,#102319);box-shadow:inset 0 0 0 1px #ffffff0d;contain:strict}
+.home-picture svg{display:block;width:100%;height:100%}
+.home-picture text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:#dcefe2}
+.home-bonds{stroke:#e6f5ea;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.home-picture .home-atom{font-size:12px;font-weight:600;fill:#8ff0b0}
+.home-picture .home-note{font-size:9.5px;fill:#b4cfbe}
+
+.is-flashcards{perspective:600px}
+.home-flip{position:absolute;inset:11% 19%;transform-style:preserve-3d;animation:home-flip 8s cubic-bezier(.6,0,.3,1) infinite}
+.home-face{position:absolute;inset:0;border-radius:10px;border:1px solid #9aefae59;background:linear-gradient(150deg,#22523b,#12291e);box-shadow:0 8px 20px #0006;backface-visibility:hidden}
+.home-face.is-back{transform:rotateY(180deg);background:linear-gradient(150deg,#a5f3bf,#4fc98a)}
+.home-picture .home-name{font-size:18px;font-weight:650;fill:#0c2a1a}
+.home-picture .is-back .home-note{font-size:11px;font-weight:500;fill:#164a2e}
+@keyframes home-flip{0%,40%{transform:none}50%,90%{transform:rotateY(180deg)}100%{transform:rotateY(360deg)}}
+
+.home-picture .home-ask{font-size:10.5px;font-weight:500}
+.home-option{fill:#ffffff0d;stroke:#ffffff21}
+.home-picture .home-letter{font-size:10px;font-weight:600;fill:#b9d1c2}
+.home-picture .home-formula{font-size:11px;font-weight:500;fill:#eef8f1}
+.home-right rect{fill:#2f9e65;stroke:#9ff5bd}
+.home-right path{stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.home-right{animation:home-right 6s ease infinite}
+@keyframes home-right{0%,28%{opacity:0}36%,90%{opacity:1}100%{opacity:0}}
+
+.home-arrow{stroke:#8fb39e;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.home-charge{stroke:#ffd27a;stroke-width:1.3}.home-plus{stroke:#ffd27a;stroke-width:1.5;stroke-linecap:round}
+.home-track{stroke:#ffffff24;stroke-width:2}
+.home-line{stroke:#7be3a0;stroke-width:2;transform-origin:31px 94px;animation:home-line 8s linear infinite}
+.home-dot{fill:#16291f;stroke:#ffffff33}
+.home-dot-lit{fill:#8cebab}
+.home-picture .home-number{font-size:10px;font-weight:700;fill:#0c2a1a}
+.home-step{animation:home-show-1 8s ease infinite}
+.home-dot-lit{animation:home-lit-1 8s ease infinite}
+.home-step.s2{animation-name:home-show-2}.home-step.s3{animation-name:home-show-3}
+.home-dot-lit.d2{animation-name:home-lit-2}.home-dot-lit.d3{animation-name:home-lit-3}
+@keyframes home-line{0%,8%{transform:scaleX(0)}28%,36%{transform:scaleX(.5)}56%,94%{transform:scaleX(1);opacity:1}100%{transform:scaleX(1);opacity:0}}
+@keyframes home-show-1{0%{opacity:.35}6%,94%{opacity:1}100%{opacity:.35}}
+@keyframes home-show-2{0%,26%{opacity:.2}32%,94%{opacity:1}100%{opacity:.2}}
+@keyframes home-show-3{0%,54%{opacity:.2}60%,94%{opacity:1}100%{opacity:.2}}
+@keyframes home-lit-1{0%{opacity:.35}6%,94%{opacity:1}100%{opacity:.35}}
+@keyframes home-lit-2{0%,26%{opacity:.35}32%,94%{opacity:1}100%{opacity:.35}}
+@keyframes home-lit-3{0%,54%{opacity:.35}60%,94%{opacity:1}100%{opacity:.35}}
+
+.home-picture .home-topic{font-size:10.5px;font-weight:500}
+.home-track-bar{fill:#ffffff17}
+.home-bar{fill:#6fdc98;transform-origin:0 0;animation:home-bar 7s cubic-bezier(.3,.7,.3,1) infinite}
+.home-bar.b2{fill:#a9e88b;animation-name:home-bar-2}.home-bar.b3{fill:#ffc56b;animation-name:home-bar-3}
+@keyframes home-bar{0%,4%{transform:scaleX(.06);opacity:1}26%,92%{transform:none;opacity:1}100%{transform:none;opacity:0}}
+@keyframes home-bar-2{0%,10%{transform:scaleX(.08);opacity:1}32%,92%{transform:none;opacity:1}100%{transform:none;opacity:0}}
+@keyframes home-bar-3{0%,16%{transform:scaleX(.16);opacity:1}36%,92%{transform:none;opacity:1}100%{transform:none;opacity:0}}
+
+.home-start.is-paused .home-picture *{animation-play-state:paused!important}
+
+/* A narrow chat area: two rows, with the picture beside the words. */
+@container (max-width:620px){
+  .home-cards{grid-template-columns:repeat(2,1fr);gap:9px}
+  :root .app-shell .home-card{flex-direction:row;align-items:center;padding:6px 8px 6px 6px}
+  .home-picture{width:44%;max-width:104px}
+  .home-text{padding:0 2px 0 10px}
+}
+@container (max-width:430px){
+  .home-connect{flex-wrap:wrap}
+  .home-connect p{flex-basis:calc(100% - 30px)}
+  .home-text small{display:none}
+}
+@media(max-width:1050px){.home-start{padding-inline:24px}}
+@media(max-width:720px){.home-start{padding-inline:16px}}
+@media(max-height:760px){
+  .home-start{padding-bottom:18px}
+  .home-connect{margin-bottom:9px;padding-block:5px}
+  .home-text{padding-top:8px}
+}
+@media(max-height:760px){@container (min-width:621px){.home-picture{aspect-ratio:12/7}}}
+@media(prefers-reduced-motion:reduce){
+  .home-start,.home-picture *{animation:none!important}
+  :root .app-shell .home-card{transition:none}
+  :root .app-shell .home-card:hover{transform:none}
+}

@@ -24,6 +24,17 @@
       ]
     },
     {
+      "id": "ts-fsrs",
+      "name": "ts-fsrs",
+      "url": "https://github.com/open-spaced-repetition/ts-fsrs",
+      "group": "software",
+      "license": "MIT",
+      "note": "Flashcard scheduling; the maths is ported from version 6.0.1.",
+      "licenseFiles": [
+        "licenses/ts-fsrs-LICENSE.txt"
+      ]
+    },
+    {
       "id": "vitrio",
       "name": "Vitrio",
       "url": "https://github.com/eamonliu/vitrio",

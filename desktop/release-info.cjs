@@ -6,10 +6,11 @@ function newer(a,b){const x=parseVersion(a),y=parseVersion(b);for(let i=0;i<3;i+
 function selectUpdate(release,current,platform,arch){
  if(release.draft||release.prerelease)throw new Error('No stable public release is available.');
  if(!newer(release.tag_name,current))return {status:'current',version:current};
- const os=platform==='darwin'?'mac':platform==='win32'?'win':null;
- if(!os||!['x64','arm64'].includes(arch))throw new Error('No supported installer for this platform.');
- const ext=platform==='darwin'?'dmg':'exe',version=release.tag_name.replace(/^v/,'');
- const expected=`ChemEZ-${version}-${os}-${arch}.${ext}`;
+ const os=platform==='darwin'?'mac':platform==='win32'?'win':platform==='linux'?'linux':null;
+ if(!os||!['x64','arm64'].includes(arch)||(os==='linux'&&arch!=='x64'))throw new Error('No supported installer for this platform.');
+ const ext={mac:'dmg',win:'exe',linux:'AppImage'}[os],version=release.tag_name.replace(/^v/,'');
+ // AppImage names use the Linux word for x64.
+ const expected=`ChemEZ-${version}-${os}-${os==='linux'?'x86_64':arch}.${ext}`;
  const asset=release.assets?.find(a=>a.name===expected);
  if(!asset||!Number.isSafeInteger(asset.size)||asset.size<=0||asset.size>250000000)throw new Error('The matching installer is unavailable or exceeds the release size limit.');
  const url=new URL(asset.browser_download_url);

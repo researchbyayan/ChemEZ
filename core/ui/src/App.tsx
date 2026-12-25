@@ -6,6 +6,7 @@ import {Fragment,lazy,Suspense,useCallback,useEffect,useRef,useState,type CSSPro
 import {createPortal} from 'react-dom';
 import {Logo} from './Logo';
 import {Dialog} from './Dialog';
+import {forgetFolders,loadFolders,saveFolders,type FolderData} from './chatFolders';
 import {COMMAND_NAMES,COMMAND_PLACEHOLDERS,commandQuery,removeCommandQuery} from './commands';
 import {UserMessage,splitReply,plainQuote} from './UserMessage';
 import {RenderBoundary} from './RenderBoundary';
@@ -14,6 +15,7 @@ const AnswerBlocks=lazy(()=>import('./Blocks').then(module=>({default:module.Ans
 const About=lazy(()=>import('./About'));
 const Settings=lazy(()=>import('./Settings').then(module=>({default:module.Settings})));
 const StructureLibrary=lazy(()=>import('./StructureLibrary'));
+const StudyWindow=lazy(()=>import('./StudyWindow'));
 import {answerText} from './answer';
 import {LEVELS,saveLevel,storedLevel,type Level} from './levels';
 import {LevelChooser} from './LevelChooser';
@@ -29,6 +31,7 @@ import {UpdateCard} from './UpdateCard';
 import {EngineSetup} from './EngineSetup';
 import {ChatScrollbar} from './ChatScrollbar';
 import {HeroWord} from './HeroWord';
+import HomeStart from './HomeStart';
 import {errorMessage} from './errors';
 import {applyDiagramPreferences,DiagramPreferences} from './DiagramPreferences';
 import type {Block,ConfigState,Conversation,ImageAttachment,Message,UserContent,UserProfile} from './types';
@@ -38,8 +41,12 @@ const userContent=(message:Message):UserContent=>typeof message.content==='strin
 const historyGroup=(chat:Conversation)=>chat.archived?'Archived':chat.pinned?'Pinned':new Date(chat.updated).toDateString()===new Date().toDateString()?'Today':Date.now()-new Date(chat.updated).getTime()<7*86400000?'Previous 7 days':'Earlier';
 const SLASH_COMMANDS:[string,string][]=[['/versus','Compare two compounds or reactions side by side'],['/stepbystep','Numbered steps, one drawing or equation each'],['/synthesis','Route from a starting material to a target'],['/practice','One exam-style question, answer hidden'],['/nomenclature','Name ↔ structure with the naming rules'],['/lab','Procedure, workup and hazards'],['/calc','Worked calculation with units checked'],['/spectra','Predicted IR, NMR and mass spectra']];
 
+type StudyTab='practice'|'guide'|'progress';
+type Study={open:boolean;tab:StudyTab;mode:'review'|'generate';topic:string;section:'flashcards'|'quizzes';launchKey:number};
+const STARTING_CONFIG:ConfigState={config:null,has_key:false,warning:''};
+
 export default function App(){
-  const [config,setConfig]=useState<ConfigState>({config:null,has_key:false,warning:''});
+  const [config,setConfig]=useState<ConfigState>(STARTING_CONFIG);
   const [settings,setSettings]=useState(false);
   const [conversations,setConversations]=useState<Conversation[]>([]);
   const [cid,setCid]=useState<string|null>(null);
@@ -175,6 +182,9 @@ export default function App(){
   const [help,setHelp]=useState(false);
   const [preview,setPreview]=useState<ImageAttachment|null>(null);
   const [library,setLibrary]=useState(false);
+  const [study,setStudy]=useState<Study>({open:false,tab:'practice',mode:'review',topic:'',section:'flashcards',launchKey:0});
+  const openStudy=(tab:StudyTab='practice',options:Partial<Pick<Study,'mode'|'topic'|'section'>>={})=>setStudy(current=>({open:true,tab,mode:'review',topic:'',section:'flashcards',...options,launchKey:current.launchKey+1}));
+  const closeStudy=()=>setStudy(current=>({...current,open:false,mode:'review',topic:''}));
   // A previously chosen "Step-by-step tutor" style (removed) falls back to Explain.
   const [answerStyle,setAnswerStyle]=useState<'balanced'|'concise'|'mechanism'>(()=>{const value=localStorage.getItem('chemez-answer-style');return value==='balanced'||value==='mechanism'?value:'concise';});
   const [zoom,setZoom]=useState(100);
@@ -182,14 +192,17 @@ export default function App(){
   const [toast,setToast]=useState<{text:string;undo?:()=>void}|null>(null);
   const drafts=useRef(new Map<string,UserContent>());
   const menuRef=useRef<HTMLElement>(null);
-  const [folders,setFolders]=useState<string[]>(()=>{try{const v=JSON.parse(localStorage.getItem('chemez-folders')||'[]');return Array.isArray(v)?v.filter((x):x is string=>typeof x==='string'&&!!x.trim()):[];}catch{return[];}});
-  const [chatFolders,setChatFolders]=useState<Record<string,string>>(()=>{try{const v=JSON.parse(localStorage.getItem('chemez-chat-folders')||'{}');return v&&typeof v==='object'?v:{};}catch{return{};}});
+  const [folderData,setFolderData]=useState<FolderData>(()=>loadFolders(''));
+  const {folders,chatFolders}=folderData;
+  const setFolders=(update:(value:string[])=>string[])=>setFolderData(prev=>({...prev,folders:update(prev.folders)}));
+  const setChatFolders=(update:(value:Record<string,string>)=>Record<string,string>)=>setFolderData(prev=>({...prev,chatFolders:update(prev.chatFolders)}));
   const [activeFolder,setActiveFolder]=useState('');
   const [foldersOpen,setFoldersOpen]=useState(true);
   const [folderDialogOpen,setFolderDialogOpen]=useState(false);
   const [newFolderName,setNewFolderName]=useState('');
-  useEffect(()=>{try{localStorage.setItem('chemez-folders',JSON.stringify(folders));}catch{}},[folders]);
-  useEffect(()=>{try{localStorage.setItem('chemez-chat-folders',JSON.stringify(chatFolders));}catch{}},[chatFolders]);
+  useEffect(()=>saveFolders(folderData),[folderData]);
+  const accountKey=useRef('');
+  const switchFolders=(key='')=>{if(key===accountKey.current)return;accountKey.current=key;setActiveFolder('');setFolderData(loadFolders(key));};
   const addFolder=(rawName:string)=>{const clean=rawName.trim().slice(0,32);if(!clean)return;if(!folders.includes(clean))setFolders(prev=>[...prev,clean]);setFoldersOpen(true);setNewFolderName('');setFolderDialogOpen(false);};
   const removeFolder=(name:string)=>{setFolders(prev=>prev.filter(f=>f!==name));setChatFolders(prev=>{const next={...prev};for(const [k,v] of Object.entries(next))if(v===name)delete next[k];return next;});if(activeFolder===name)setActiveFolder('');};
   const assignFolder=(chatId:string,folder:string)=>{setChatFolders(prev=>{const next={...prev};if(folder)next[chatId]=folder;else delete next[chatId];return next;});setChatMenu(null);};
@@ -252,12 +265,12 @@ export default function App(){
   const syncAccountInfo=()=>{
     void window.chemez.account?.().then(account=>{
       setGoogleReady(account.google_ready);
-      setAccountMethod(account.method);
+      setAccountMethod(account.method);switchFolders(account.account_key);
       setAccountEmail(account.email);
       if(account.name)setAboutYouName(account.name);
     }).catch(()=>{});
   };
-  useEffect(()=>{let active=true;void window.chemez.account?.().then(account=>{if(!active)return;setGoogleReady(account.google_ready);setAccountMethod(account.method);setAccountEmail(account.email);if(account.name)setAboutYouName(account.name);if(!account.method)setSignIn({googleReady:account.google_ready,error:account.offline?'ChemEZ needs internet to sign in. Check your connection and try again.':account.expired?'Your session expired. Please sign in again.':undefined});else{void window.chemez.getProfile?.().then(p=>{if(active)setAccountProfile(p);}).catch(()=>{});if(account.profile_complete===false&&account.method!=='test'){setAboutYouDismissible(false);setAboutYouOpen(true);}}},()=>{if(active)setSignIn({googleReady:false,error:'Your sign-in could not be checked. Try signing in again.'});});return()=>{active=false;};},[]);
+  useEffect(()=>{let active=true;void window.chemez.account?.().then(account=>{if(!active)return;setGoogleReady(account.google_ready);setAccountMethod(account.method);switchFolders(account.account_key);setAccountEmail(account.email);if(account.name)setAboutYouName(account.name);if(!account.method)setSignIn({googleReady:account.google_ready,error:account.offline?'ChemEZ needs internet to sign in. Check your connection and try again.':account.expired?'Your session expired. Please sign in again.':undefined});else{void window.chemez.getProfile?.().then(p=>{if(active)setAccountProfile(p);}).catch(()=>{});if(account.profile_complete===false&&account.method!=='test'){setAboutYouDismissible(false);setAboutYouOpen(true);}}},()=>{if(active)setSignIn({googleReady:false,error:'Your sign-in could not be checked. Try signing in again.'});});return()=>{active=false;};},[]);
   // The sign-in dialog stays up until the profile is known, so nothing can be used before About you and its consent.
   const signedIn=async(state?:ConfigState)=>{
     const profile=window.chemez.getProfile?await window.chemez.getProfile().catch(()=>null):undefined;
@@ -269,13 +282,13 @@ export default function App(){
     if(!profile){setPendingConfig(state);setAboutYouDismissible(false);setAboutYouOpen(true);return;}
     setAboutYouName(profile.name);setLevel(profile.level);saveLevel(profile.level);setLevelOpen(false);if(!(state?.ready??state?.has_key))setSettings(true);
   };
-  const signedOut=(message?:string)=>{drafts.current.clear();newChat();setConversations([]);setSettings(false);setLibrary(false);setSessionExpired(false);setAccountOpen(false);setAboutYouOpen(false);setAccountMethod(null);setAccountEmail(undefined);setAccountProfile(null);setAboutYouName('');setSignIn({googleReady,error:message});};
+  const signedOut=(message?:string)=>{drafts.current.clear();newChat();setConversations([]);setSettings(false);setLibrary(false);setSessionExpired(false);setAccountOpen(false);setAboutYouOpen(false);setAccountMethod(null);switchFolders('');setAccountEmail(undefined);setAccountProfile(null);setAboutYouName('');setSignIn({googleReady,error:message});};
   const aboutYouDone=(profile:UserProfile)=>{setAccountProfile(profile);setAboutYouName(profile.name);setLevel(profile.level);saveLevel(profile.level);setLevelOpen(false);setAboutYouOpen(false);const wasEditing=aboutYouDismissible;setAboutYouDismissible(false);if(wasEditing)return;const next=pendingConfig??config;setPendingConfig(undefined);if(!(next?.ready??next?.has_key))setSettings(true);};
   const chooseLevel=(value:Level)=>{const firstRun=level===null;setLevel(value);saveLevel(value);setLevelOpen(false);if(firstRun&&!(config.ready??config.has_key))setSettings(true);};
   // Repaint after big view changes so the transparent window drops stale pixels (ghosted
   // welcome text). Two frames later, once React and the compositor have committed the change.
   const showingWelcome=messages.length===0;
-  useEffect(()=>{let second=0;const first=requestAnimationFrame(()=>{second=requestAnimationFrame(()=>void window.chemez.windowAction('repaint').catch(()=>{}));});return()=>{cancelAnimationFrame(first);cancelAnimationFrame(second);};},[showingWelcome,cid,settings,levelOpen,appearance]);
+  useEffect(()=>{let second=0;const first=requestAnimationFrame(()=>{second=requestAnimationFrame(()=>void window.chemez.windowAction('repaint').catch(()=>{}));});return()=>{cancelAnimationFrame(first);cancelAnimationFrame(second);};},[showingWelcome,cid,settings,levelOpen,appearance,study.open]);
   useEffect(()=>{document.documentElement.style.setProperty('--glass-opacity',String(glass/100));document.documentElement.style.setProperty('--glass-blur',`${Math.round(8+(glass-50)*0.48)}px`);localStorage.setItem('chemez-glass',String(glass));},[glass]);
   useEffect(()=>{const key=(event:KeyboardEvent)=>{if(document.querySelector('dialog[data-required]')&&!((event.metaKey||event.ctrlKey)&&['=','+','-','0'].includes(event.key)))return;if((event.metaKey||event.ctrlKey)&&event.shiftKey&&event.key.toLowerCase()==='o'){event.preventDefault();newChat();}if(event.key==='Escape'){setChatMenu(null);setAppearance(false);}if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'){event.preventDefault();setSearchOpen(true);}if((event.metaKey||event.ctrlKey)&&event.key==='/'){event.preventDefault();setHelp(value=>!value);}if((event.metaKey||event.ctrlKey)&&(event.key==='='||event.key==='+')){event.preventDefault();void window.chemez.zoom?.('in');}if((event.metaKey||event.ctrlKey)&&event.key==='-'){event.preventDefault();void window.chemez.zoom?.('out');}if((event.metaKey||event.ctrlKey)&&event.key==='0'){event.preventDefault();void window.chemez.zoom?.('reset');}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);},[busy]);
   useEffect(()=>window.chemez.onShellAction?.(action=>{if(action==='session-expired'){setSessionExpired(true);setToast({text:'Your sign-in has expired. New chats are saved on this computer. Open Account to sign in again.'});}else if(action==='new-chat'){newChat();}else if(action==='quick-ask'){setComposerCompact(false);requestAnimationFrame(()=>composer.current?.focus());}}),[]);
@@ -384,7 +397,7 @@ export default function App(){
   }
   async function open(id:string){const requested=++activity.current;try{const data=await window.chemez.request('getConversation',id);if(requested!==activity.current)return;const draft=drafts.current.get(id);cidRef.current=id;setCid(id);setArchived(!!conversations.find(chat=>chat.id===id)?.archived);restoreLatest.current=true;setMessages(run.current?.cid===id?run.current.messages:data.messages);setInput(draft?.text||'');setImages(draft?.images||[]);setEditing(null);setError('');setChatMenu(null);setSearchOpen(false);setSearch('');follows.current=false;}catch(e){setError(errorMessage(e));}}
   async function remove(id:string){setDeleting(null);try{await window.chemez.request('deleteConversation',id);if(cid===id)newChat();await refresh();}catch(e){setError(errorMessage(e));}}
-  function newChat(){setReplyTarget(null);activity.current++;setSearch('');setArchived(false);setSearchOpen(false);setEditing(null);setChatMenu(null);const draft=drafts.current.get('new');cidRef.current=null;setCid(null);setMessages([]);setError('');setInput(draft?.text||'');setImages(draft?.images||[]);composer.current?.focus();}
+  function newChat(){closeStudy();setReplyTarget(null);activity.current++;setSearch('');setArchived(false);setSearchOpen(false);setEditing(null);setChatMenu(null);const draft=drafts.current.get('new');cidRef.current=null;setCid(null);setMessages([]);setError('');setInput(draft?.text||'');setImages(draft?.images||[]);composer.current?.focus();}
   async function pickImage(){
     if(images.length>=4){setError('You can attach up to four images.');return;}
     try{const picked=await window.chemez.pickImage();if(picked){const image=await prepareImage(attachmentFile(picked));setImages(items=>[...items,image]);setError('');composer.current?.focus();}}catch(e){setError(errorMessage(e));}
@@ -447,7 +460,8 @@ export default function App(){
         <button className="new-chat" aria-label="New conversation" title="New conversation" onClick={newChat}><i className="fas fa-plus" aria-hidden="true"/><span className="new-chat-label">New conversation</span></button>
         <button className="navigation-action" aria-label="Search all chats" title="Search messages and structures · ⌘/Ctrl K" onClick={()=>setSearchOpen(true)}><i className="fas fa-search" aria-hidden="true"/><span>Search chats</span><kbd>⌘ K</kbd></button>
         <button className="navigation-action" aria-pressed={library} onClick={()=>setLibrary(!library)} title="Browse saved chemistry diagrams"><i className="fas fa-atom" aria-hidden="true"/><span>Structure library</span></button>
-        <div className="sidebar-folders" aria-label="Folders">
+        <button className="navigation-action" aria-pressed={study.open} onClick={()=>openStudy()} title="Flashcards, quizzes, step-by-step help and your progress"><i className="fas fa-graduation-cap" aria-hidden="true"/><span>Study</span></button>
+        {(conversations.length>0||folders.length>0)&&<div className="sidebar-folders" aria-label="Folders">
           <div className="sidebar-folders-head">
             <button type="button" className="sidebar-folders-toggle" aria-expanded={foldersOpen} onClick={()=>setFoldersOpen(v=>!v)}>
               <span>Folders</span>
@@ -464,7 +478,7 @@ export default function App(){
             </button>
             <button type="button" className="sidebar-folder-del" aria-label={`Remove folder ${folder}`} onClick={()=>removeFolder(folder)}>×</button>
           </div>)}
-        </div>
+        </div>}
         <nav aria-label="Conversation history" className="history">
           {visibleChats.map((conversation,index)=><Fragment key={conversation.id}>{(index===0||historyGroup(visibleChats[index-1])!==historyGroup(conversation))&&<h2>{historyGroup(conversation)}</h2>}<div className={'history-item '+(cid===conversation.id?'selected':'')}>
             <button onClick={()=>void open(conversation.id)} title={conversation.title}><span>{conversation.pinned&&<i className="fas fa-thumbtack" aria-label="Pinned"/>}{busy&&conversation.id===runCid&&<span className="running-dot" role="status" aria-label="Answer in progress"/>}{conversation.title}</span></button>
@@ -474,7 +488,7 @@ export default function App(){
           {conversations.length===0&&<p className="history-empty">Your conversations will appear here.</p>}
           {conversations.length>0&&visibleChats.length===0&&<p className="history-empty">{search?'No matching chats.':archived?'No archived chats.':'No recent chats. Check Archived chats below.'}</p>}
         </nav>
-        <button className="navigation-action" aria-pressed={archived} onClick={()=>{setArchived(!archived);setSearch('');setChatMenu(null);}}><i className="fas fa-archive" aria-hidden="true"/><span>{archived?'Back to chats':'Archived chats'}</span></button>
+        {(archived||conversations.some(chat=>chat.archived))&&<button className="navigation-action" aria-pressed={archived} onClick={()=>{setArchived(!archived);setSearch('');setChatMenu(null);}}><i className="fas fa-archive" aria-hidden="true"/><span>{archived?'Back to chats':'Archived chats'}</span></button>}
         <button className="navigation-action" onClick={()=>setHelp(true)} title="Keyboard shortcuts"><i className="far fa-keyboard" aria-hidden="true"/><span>Keyboard shortcuts</span></button>
         <button className="navigation-action account-entry" aria-label="Account" title="Account settings" onClick={()=>{if(accountMethod&&accountMethod!=='test')setAccountOpen(true);else setSignIn({googleReady,canClose:true});}}><i className="far fa-user-circle" aria-hidden="true"/><span>{accountProfile?.name||aboutYouName||'Account'}</span></button>
         <button className="appearance-trigger" aria-label="Settings" title="Settings" onClick={()=>setAppearance(true)}><i className="fas fa-cog" aria-hidden="true"/><span>Settings</span></button>
@@ -485,6 +499,7 @@ export default function App(){
           <button className="sidebar-toggle" aria-label={collapsed?'Expand sidebar':'Collapse sidebar'} title={collapsed?'Expand sidebar':'Collapse sidebar'} onClick={()=>setCollapsed(!collapsed)}><i className="fas fa-columns" aria-hidden="true"/></button>
           <span className="conversation-title">{conversations.find(conversation=>conversation.id===cid)?.title||'New conversation'}</span>
           <button className="mobile-search icon-action" aria-label="Find a chat" onClick={()=>setSearchOpen(true)}><i className="fas fa-search" aria-hidden="true"/></button>
+          {cid&&messages.length>0&&<button className="export-chat study-from-chat" aria-label="Make flashcards from this chat" title="Make flashcards or a quiz from this chat" disabled={busy} onClick={()=>openStudy('practice',{mode:'generate'})}><i className="fas fa-layer-group" aria-hidden="true"/><span>Study this chat</span></button>}
           {messages.length>0&&<button className="export-chat" aria-label="Export conversation" title="Export conversation as Markdown" disabled={busy} onClick={()=>void exportChat()}><i className="fas fa-file-export" aria-hidden="true"/></button>}
           <button className="settings-trigger" aria-label="Model settings" title={config.config?`${config.config.model} · Manage model and API`:'Connect your API'} disabled={busy} onClick={()=>setSettings(true)}>
             <span>{config.config?.model.split('/').pop()||'Choose a model'}</span>
@@ -519,7 +534,7 @@ export default function App(){
           </div>}
         </div>
         {messages.length>0&&<ChatScrollbar target={scroll} onLatest={()=>{follows.current=true;const element=scroll.current;if(element){element.addEventListener('scrollend',()=>{if(follows.current)element.scrollTop=element.scrollHeight;},{once:true});element.scrollTo({top:element.scrollHeight,behavior:'smooth'});}setShowJump(false);}}/>}
-        <div ref={composerArea} className={'composer-area'+(composerCompact?' composer-compact':'')+(!composerDocked?' composer-floating':'')+(replyTarget?' composer-reply':'')} onFocusCapture={()=>{clearTimeout(composerCollapseTimer.current);setComposerCompact(false);}} onBlurCapture={()=>{clearTimeout(composerCollapseTimer.current);composerCollapseTimer.current=setTimeout(()=>{if(!composerNear.current&&!composerArea.current?.contains(document.activeElement))setComposerCompact(true);},250);}}>
+        <div ref={composerArea} className={'composer-area'+(composerCompact&&!showingWelcome?' composer-compact':'')+(!composerDocked?' composer-floating':'')+(replyTarget?' composer-reply':'')} onFocusCapture={()=>{clearTimeout(composerCollapseTimer.current);setComposerCompact(false);}} onBlurCapture={()=>{clearTimeout(composerCollapseTimer.current);composerCollapseTimer.current=setTimeout(()=>{if(!composerNear.current&&!composerArea.current?.contains(document.activeElement))setComposerCompact(true);},250);}}>
 
 
           {!composerDocked&&composerCompact&&messages.length>0&&<button type="button" className="composer-resting-trigger" aria-label="Open message box" onPointerEnter={()=>{composerNear.current=true;clearTimeout(composerCollapseTimer.current);clearTimeout(pillHoverTimer.current);composerArea.current?.classList.add('composer-charging');pillHoverTimer.current=setTimeout(()=>{composerArea.current?.classList.remove('composer-charging');setComposerCompact(false);},650);}} onPointerLeave={()=>{clearTimeout(pillHoverTimer.current);composerArea.current?.classList.remove('composer-charging');}} onPointerDown={event=>{event.preventDefault();clearTimeout(pillHoverTimer.current);composerNear.current=true;focusOnOpen.current=true;setComposerCompact(false);}} onClick={()=>{focusOnOpen.current=true;setComposerCompact(false);composer.current?.focus({preventScroll:true});}}/>}
@@ -551,8 +566,10 @@ export default function App(){
           <div className="composer-caption"><span title={config.config?.model}>{config.config?.model||'Choose a model to begin'}</span><span>AI chemistry can be wrong. Check important details.</span></div>
           {messages.length===0&&<div className="suggestions">{prompts.map((prompt,index)=><button key={prompt.title} onClick={()=>choose(prompt.text)}><i className={'fas '+['fa-atom','fa-exchange-alt','fa-project-diagram'][index]} aria-hidden="true"/>{prompt.title}</button>)}</div>}
         </div>
+        {showingWelcome&&<HomeStart needsService={config!==STARTING_CONFIG&&!(config.ready??config.has_key)} paused={study.open||settings||appearance||!!signIn} onConnect={()=>setSettings(true)} onStudy={(tab,section='flashcards')=>openStudy(tab,{section})}/>}
       </main>
       {library&&<Suspense fallback={null}><StructureLibrary onClose={()=>setLibrary(false)} onOpen={id=>{void open(id);if(window.innerWidth<1200)setLibrary(false);}} onUse={text=>{choose(text);if(window.innerWidth<1200)setLibrary(false);}} busy={busy} revision={`${busy}-${messages.length}-${conversations.map(chat=>chat.id+chat.updated).join(',')}`}/></Suspense>}
+      {study.open&&<Suspense fallback={null}><StudyWindow tab={study.tab} onTab={tab=>setStudy(current=>({...current,tab,mode:'review',topic:''}))} mode={study.mode} topic={study.topic} section={study.section} launchKey={study.launchKey} conversationId={cid} connected={!!(config.ready??config.has_key)} busy={busy} level={level||'undergraduate'} onClose={closeStudy} onConnect={()=>setSettings(true)}/></Suspense>}
       {appearance&&<Dialog title="Settings" className="settings-window" onClose={()=>setAppearance(false)}><div className="settings-layout">
         <nav className="settings-tabs" aria-label="Settings sections">{([['general','General','fa-graduation-cap'],['appearance','Appearance','fa-adjust'],['diagrams','Diagrams','fa-project-diagram'],['model','Model & API','fa-key'],['about','About','fa-info-circle']] as const).map(([id,label,icon])=><button type="button" key={id} aria-current={settingsTab===id?'page':undefined} onClick={()=>setSettingsTab(id)}><i className={'fas '+icon} aria-hidden="true"/>{label}</button>)}</nav>
         <div className="settings-pane">
@@ -568,7 +585,7 @@ export default function App(){
       {renaming&&<Dialog title="Rename conversation" onClose={()=>setRenaming(null)}><form className="rename-form" onSubmit={event=>{event.preventDefault();void updateChat(renaming,renameTitle.trim());}}><input autoFocus aria-label="Conversation name" maxLength={80} value={renameTitle} onChange={event=>setRenameTitle(event.target.value)}/><div><button type="button" onClick={()=>setRenaming(null)}>Cancel</button><button type="submit" disabled={!renameTitle.trim()}>Save</button></div></form></Dialog>}
       {deleting&&<Dialog title="Delete chat?" className="confirm-dialog" onClose={()=>setDeleting(null)}><p className="confirm-text">“{deleting.title}” and its saved diagrams will be removed from this Mac. This can’t be undone.</p><div className="confirm-actions"><button type="button" autoFocus onClick={()=>setDeleting(null)}>Cancel</button><button type="button" className="danger" onClick={()=>void remove(deleting.id)}>Delete</button></div></Dialog>}
       {searchOpen&&<Dialog title="Search chats" className="search-dialog" onClose={()=>{setSearchOpen(false);setSearch('');}}><label className="search-field"><i className="fas fa-search" aria-hidden="true"/><input autoFocus aria-label="Search messages and structures" maxLength={200} placeholder="Find explanations, molecules, or SMILES…" value={search} onChange={event=>setSearch(event.target.value)}/></label><p className="muted">Search includes messages, structures and archived conversations.</p><div className="search-results" aria-busy={searching}>{searchError?<p role="alert">{searchError}</p>:searching?<p role="status">Searching…</p>:search.trim()&&results.length===0?<p>No matching messages.</p>:(search.trim()?results:conversations.slice(0,12)).map(chat=><button key={chat.id} disabled={busy} onClick={()=>void open(chat.id)}><i className={'fas '+(chat.archived?'fa-archive':'fa-comment-alt')} aria-hidden="true"/><span><strong>{chat.title}</strong><small>{chat.snippet||new Date(chat.updated).toLocaleDateString()}</small></span>{chat.archived&&<em>Archived</em>}</button>)}</div></Dialog>}
-      {accountOpen&&!signIn&&!aboutYouOpen&&<AccountDialog method={accountMethod} name={aboutYouName} email={accountEmail} profile={accountProfile} level={level||'undergraduate'} onEditProfile={()=>{setAccountOpen(false);setAboutYouDismissible(true);setAboutYouOpen(true);}} onSwitchMethod={()=>{setAccountOpen(false);setSignIn({googleReady,canClose:true});}} onOpenLegal={kind=>setLegalOpen(kind)} onSignOut={()=>{void window.chemez.signOut?.().then(()=>signedOut()).catch(e=>setError(errorMessage(e)));}} sessionExpired={sessionExpired} onChatsDeleted={()=>{newChat();void refresh().catch(e=>setError(errorMessage(e)));}} onAccountDeleted={message=>{setFolders([]);setChatFolders({});setActiveFolder('');signedOut(message);}} onClose={()=>setAccountOpen(false)}/>}
+      {accountOpen&&!signIn&&!aboutYouOpen&&<AccountDialog method={accountMethod} name={aboutYouName} email={accountEmail} profile={accountProfile} level={level||'undergraduate'} onEditProfile={()=>{setAccountOpen(false);setAboutYouDismissible(true);setAboutYouOpen(true);}} onSwitchMethod={()=>{setAccountOpen(false);setSignIn({googleReady,canClose:true});}} onOpenLegal={kind=>setLegalOpen(kind)} onSignOut={()=>{void window.chemez.signOut?.().then(()=>signedOut()).catch(e=>setError(errorMessage(e)));}} sessionExpired={sessionExpired} onChatsDeleted={()=>{newChat();void refresh().catch(e=>setError(errorMessage(e)));}} onAccountDeleted={message=>{const deleted=accountKey.current;signedOut(message);if(deleted)forgetFolders(deleted);}} onClose={()=>setAccountOpen(false)}/>}
       {signIn&&<SignIn googleReady={signIn.googleReady} onDone={signedIn} onSignedOut={signedOut} onOpenLegal={kind=>setLegalOpen(kind)} onSignOut={signIn.canClose&&window.chemez.signOut?async()=>{await window.chemez.signOut?.();signedOut();}:undefined} initialError={signIn.error} onClose={signIn.canClose?()=>setSignIn(null):undefined}/>}
       {aboutYouOpen&&!signIn&&<AboutYou initialName={aboutYouName} initialLevel={level||'undergraduate'} initialProfile={aboutYouDismissible?accountProfile:null} onDone={aboutYouDone} onBlocked={signedOut} onOpenLegal={kind=>setLegalOpen(kind)} onClose={aboutYouDismissible?()=>setAboutYouOpen(false):undefined}/>}
       {accountProfile&&accountProfile.consent_version!==LEGAL_VERSION&&!signIn&&!aboutYouOpen&&!accountOpen&&<Dialog title="We updated our Terms & Privacy Policy" onClose={()=>{}} dismissible={false} className="legal-dialog">

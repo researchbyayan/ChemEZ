@@ -18,7 +18,7 @@ const s=require('http').createServer((q,r)=>{if(q.url==='/conversations/${CRASH}
  fs.writeFileSync(path.join(resources,'backend','engine.json'),JSON.stringify({version:1,target:'mac-arm64',url:'https://example.test/x',sha256:sha,size:bytes.length,unpacked:10000}));
  fs.writeFileSync(path.join(userData,'account.json'),JSON.stringify({method:'google',subject:'x'}));
  const handlers={},appEvents={},sent=[],errors=[];let loads=0,quits=0;
- const mainFrame={},webContents={mainFrame,on(){},send:(...a)=>sent.push(a),setWindowOpenHandler(){},setZoomFactor(){}};
+ const mainFrame={},webContents={mainFrame,session:{setPermissionRequestHandler(){},setPermissionCheckHandler(){}},on(){},send:(...a)=>sent.push(a),setWindowOpenHandler(){},setZoomFactor(){}};
  class BrowserWindow{constructor(){this.webContents=webContents;}isDestroyed(){return false;}setVibrancy(){}setBackgroundColor(){}maximize(){}loadFile(){loads++;}}
  const app={isPackaged:true,getPath:()=>userData,setPath(){},getVersion:()=>'0',on:(name,fn)=>{appEvents[name]=fn;},quit(){quits++;},requestSingleInstanceLock:()=>true,whenReady:()=>Promise.resolve()};
  const electron={app,BrowserWindow,ipcMain:{handle:(name,fn)=>{handlers[name]=fn;},on(){}},dialog:{showErrorBox:(...a)=>errors.push(a)},shell:{},nativeTheme:{on(){}},nativeImage:{},Notification:{isSupported:()=>false},

@@ -997,4 +997,53 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
                     task.cancel()
                 app.state.busy = False
         return StreamingResponse(events(),media_type='application/x-ndjson',headers={'Cache-Control':'no-store'})
+
+    # Imported here so the chemistry worker processes, which load this module, do not load the study code.
+    from .mastery import clear_mastery_data, create_mastery_router, export_mastery_data
+    from .study import clear_study_data, create_study_router, export_study_data
+    from .tutor import clear_tutor_data, create_tutor_router, export_tutor_data
+
+    async def study_model(messages,system):
+        config,key=await get_config_key()
+        chunks,size=[],0
+        try:
+            async with asyncio.timeout(90):
+                async for chunk in provider_factory(config,key).stream(messages,system=system):
+                    size+=len(chunk)
+                    if size>200_000:
+                        raise ProviderError('The AI model sent too much text. Try again with fewer questions.')
+                    chunks.append(chunk)
+        except TimeoutError as exc:
+            raise ProviderError('The AI service took too long to answer. Try again, or ask for fewer questions.') from exc
+        return ''.join(chunks)
+
+    async def study_check(operation,payload):
+        try:
+            return await native_work(operation,payload,timeout=20)
+        except ProcessingError as exc:
+            if operation=='study-grade':
+                return {'verdict':None,'expected':''}  # the model grades it instead
+            raise ProviderError('ChemEZ could not check these questions, so they were not saved. Try again.') from exc
+
+    async def open_conversation(cid):
+        if cloud and not store.exists(cid):
+            await cloud.hydrate(cid)
+
+    current_store=lambda:store
+    app.include_router(create_study_router(current_store,study_model,study_check,open_conversation))
+    app.include_router(create_tutor_router(current_store,study_model,study_check))
+    app.include_router(create_mastery_router(current_store))
+
+    @app.get('/study/export')
+    async def study_export():
+        return {'tutor_sessions':export_tutor_data(store.db),'study':export_study_data(store.db),'mastery':export_mastery_data(store.db)}
+
+    @app.delete('/study/data')
+    async def study_clear():
+        clear_tutor_data(store.db)
+        clear_study_data(store.db)
+        clear_mastery_data(store.db)
+        store.compact()
+        return {'ok':True}
+
     return app

@@ -39,6 +39,12 @@ def _run(operation, payload):
         elif operation == 'analysis':
             from .chemistry import analyse
             result = analyse(payload)
+        elif operation == 'study-check':
+            from .study_checks import check_items
+            result = check_items(payload)
+        elif operation == 'study-grade':
+            from .study_checks import grade
+            result = grade(**payload)
         elif operation == 'probe':
             # Used by the native-failure regression, never exposed by an API route.
             import os

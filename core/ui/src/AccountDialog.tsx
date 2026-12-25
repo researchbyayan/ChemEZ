@@ -78,7 +78,7 @@ export function AccountDialog({
     setStatus('');setBusy(true);
     try{
       const r=await window.chemez.exportData?.();
-      if(r?.ok)setStatus(r.skipped?`Your data was saved, but ${r.skipped} ${r.skipped===1?'chat':'chats'} could not be included. Check your connection and try again.`:'Your profile and chats were saved as JSON.');
+      if(r?.ok)setStatus(r.skipped?`Your data was saved, but ${r.skipped} ${r.skipped===1?'chat':'chats'} could not be included. Check your connection and try again.`:r.study_missing?'Your profile and chats were saved, but your Study data could not be included. Try again.':'Your profile, chats and Study data were saved as JSON.');
     }catch(e){setStatus(errorMessage(e));}
     finally{setBusy(false);}
   }

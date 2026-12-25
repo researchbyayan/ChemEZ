@@ -5,9 +5,32 @@ from pathlib import Path
 from uuid import uuid4
 from datetime import datetime, timezone
 
+# Flashcards, quizzes, results and Guide Me sessions live beside the chats, so every account has its own.
+STUDY_SCHEMA = '''
+CREATE TABLE IF NOT EXISTS flashcards (
+    id TEXT PRIMARY KEY, topic TEXT NOT NULL, front TEXT NOT NULL, back TEXT NOT NULL, hint TEXT NOT NULL DEFAULT '',
+    conversation_id TEXT, due TEXT NOT NULL, fsrs_state TEXT NOT NULL, reps INTEGER NOT NULL DEFAULT 0,
+    lapses INTEGER NOT NULL DEFAULT 0, state INTEGER NOT NULL DEFAULT 0, last_review TEXT, created TEXT NOT NULL, updated TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS flashcards_due ON flashcards(due);
+CREATE TABLE IF NOT EXISTS quizzes (
+    id TEXT PRIMARY KEY, topic TEXT NOT NULL, title TEXT NOT NULL, conversation_id TEXT, questions TEXT NOT NULL,
+    created TEXT NOT NULL, completed_at TEXT, last_score REAL);
+CREATE TABLE IF NOT EXISTS quiz_results (
+    id TEXT PRIMARY KEY, topic TEXT NOT NULL, source TEXT NOT NULL, score REAL NOT NULL, total INTEGER NOT NULL,
+    correct INTEGER NOT NULL, details TEXT, created TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS quiz_results_created ON quiz_results(created);
+CREATE TABLE IF NOT EXISTS tutor_sessions (
+    id TEXT PRIMARY KEY, conversation_id TEXT, question TEXT NOT NULL, topic TEXT NOT NULL, level TEXT NOT NULL DEFAULT 'undergraduate',
+    current_step INTEGER NOT NULL DEFAULT 1, total_steps INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT 'active',
+    steps_json TEXT NOT NULL, turns_json TEXT NOT NULL, last_control_json TEXT, created TEXT NOT NULL, updated TEXT NOT NULL,
+    recorded INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS tutor_sessions_conversation ON tutor_sessions(conversation_id);
+'''
+
 class Store:
     def __init__(self, directory: Path):
         directory.mkdir(parents=True, exist_ok=True)
+        self.directory = directory
         self.db = sqlite3.connect(directory / 'chemez.sqlite3')
         journal_mode = self.db.execute('PRAGMA journal_mode=WAL').fetchone()
         self.db.execute('PRAGMA synchronous=NORMAL' if journal_mode and str(journal_mode[0]).lower() == 'wal' else 'PRAGMA synchronous=FULL')
@@ -33,6 +56,7 @@ class Store:
         for mid,cid,content in self.db.execute('SELECT id,conversation_id,content FROM messages WHERE id NOT IN (SELECT id FROM message_search)'):
             self.db.execute('INSERT INTO message_search VALUES (?,?,?)',(mid,cid,self.searchable(json.loads(content))))
         self.db.commit()
+        self.db.executescript(STUDY_SCHEMA)
     @staticmethod
     def searchable(content):
         if isinstance(content,str):
@@ -131,7 +155,12 @@ class Store:
         self.db.execute('DELETE FROM message_search WHERE conversation_id=?', (cid,))
         self.db.execute('DELETE FROM messages WHERE conversation_id=?', (cid,))
         self.db.execute('DELETE FROM conversations WHERE id=?', (cid,))
+        # A Guide Me session opened from this chat repeats its question; cards and quizzes are the learner's own and stay.
+        self.db.execute('DELETE FROM tutor_sessions WHERE conversation_id=?', (cid,))
         self.db.commit()
+        self.compact()
+    def compact(self):
+        """Remove deleted text from the files on disk too."""
         self.db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
         self.db.execute('VACUUM')
 

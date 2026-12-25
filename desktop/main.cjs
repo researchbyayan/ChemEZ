@@ -6,7 +6,7 @@ const { randomBytes, createHash } = require('node:crypto');
 const http = require('node:http');
 const path = require('node:path');
 const fs = require('node:fs/promises');
-const { resolveRoute } = require('./protocol.cjs');
+const { resolveRoute, studyBody, signedOutStudy } = require('./protocol.cjs');
 const { watchBackdrop } = require('./backdrop.cjs');
 const {windowStyle} = require('./window-style.cjs');
 const publik = require('./publik.cjs');
@@ -169,7 +169,8 @@ ipcMain.handle('chemez:request', async (event, command, payload) => {
   const [method, route] = resolveRoute(command,payload);
   await startupGate; // the app can be on screen before a returning person's session is restored
   if(!signedInNow() && ['listConversations','searchConversations','listDiagrams'].includes(command))return [];
-  const body = command === 'resolveCitation' ? {citation:payload.citation} : command === 'rewindConversation' ? {before_message_id:payload.before_message_id} : command === 'suggestQuestion' ? {mode:payload.mode,command:payload.command||''} : command === 'updateConversation' ? {title:payload.title,pinned:payload.pinned,...(typeof payload.archived==='boolean'?{archived:payload.archived}:{})} : ['structure3d','analyseStructure'].includes(command) ? {smiles:payload.smiles} : ['saveConfig','saveVisionConfig','loadModels'].includes(command) ? payload : undefined;
+  if(!signedInNow()){const empty=signedOutStudy(command);if(empty!==undefined)return empty;}
+  const body = command === 'resolveCitation' ? {citation:payload.citation} : command === 'rewindConversation' ? {before_message_id:payload.before_message_id} : command === 'suggestQuestion' ? {mode:payload.mode,command:payload.command||''} : command === 'updateConversation' ? {title:payload.title,pinned:payload.pinned,...(typeof payload.archived==='boolean'?{archived:payload.archived}:{})} : ['structure3d','analyseStructure'].includes(command) ? {smiles:payload.smiles} : ['saveConfig','saveVisionConfig','loadModels'].includes(command) ? payload : studyBody(command,payload);
   return (await callBackend(method, route, body)).json();
 });
 ipcMain.handle('chemez:chat', async (event,payload) => {
@@ -225,6 +226,7 @@ ipcMain.handle('chemez:chat', async (event,payload) => {
 // Links the app may open in the user's browser: email, and https on these sites only.
 const LINK_HOSTS = ['github.com','linkedin.com','www.linkedin.com','scholar.google.com','openrouter.ai','build.nvidia.com','aistudio.google.com','platform.openai.com','console.anthropic.com','pubchem.ncbi.nlm.nih.gov'];
 const releaseInfo=require('./release-info.cjs').createReleaseInfo({app,root});
+const { limitPermissions } = require('./permissions.cjs');
 ipcMain.handle('chemez:app-info',event=>{trusted(event);return releaseInfo.appInfo();});
 ipcMain.handle('chemez:credits',event=>{trusted(event);return releaseInfo.credits();});
 ipcMain.handle('chemez:license',(event,id)=>{trusted(event);return releaseInfo.license(id);});
@@ -372,6 +374,7 @@ function createWindow() {
     backgroundColor:'#00000000',...windowStyle(),title:'ChemEZ',
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}
   });
+  limitPermissions(window.webContents.session, window.webContents);
   windowStateController = attachWindowState(window, stateFile, screen);
   windowStateController.initZoom(saved.zoom);
   window.webContents.on('did-finish-load', () => {
@@ -409,6 +412,7 @@ function publikSignInWindow(parent, embedUrl) {
   return new Promise((resolve) => {
     const win = new BrowserWindow({parent,modal:true,width:480,height:720,title:'Sign in with Publik',
       webPreferences:{partition:'publik-embed',sandbox:true,contextIsolation:true,nodeIntegration:false}});
+    limitPermissions(win.webContents.session);
     let result='closed';
     const watch=(url)=>{
       if(result==='done'||!new URL(url).pathname.startsWith('/embed/done'))return;
@@ -612,6 +616,8 @@ ipcMain.handle('chemez:account', async (event) => {
   const activeMethod=(method==='google'||method==='email')&&!(googleIdentity?.expires>Date.now())?null:method??null;
   return {
     method:activeMethod,
+    // Tells accounts apart for things kept on this computer, without revealing the account.
+    account_key:activeMethod&&accountSubject?createHash('sha256').update('folders:'+accountSubject).digest('hex').slice(0,24):'',
     google_ready:GOOGLE_READY,
     profile_complete:!!profile,
     name:profile?.name||googleIdentity?.name,
@@ -632,11 +638,12 @@ ipcMain.handle('chemez:export-data', async (event) => {
   for(const chat of chats){
     try{conversations.push({...chat,...await (await callBackend('GET','/conversations/'+chat.id)).json()});}catch{skipped++;}
   }
-  const payload={exported_at:new Date().toISOString(),account:{method:readAccount()?.method??null,email:googleIdentity?.email??null},profile:readProfile(),conversations,...(skipped?{conversations_not_included:skipped}:{})};
+  let study;try{study=await (await callBackend('GET','/study/export')).json();}catch{/* reported below */}
+  const payload={exported_at:new Date().toISOString(),account:{method:readAccount()?.method??null,email:googleIdentity?.email??null},profile:readProfile(),conversations,...(study?{study_data:study}:{study_data_not_included:true}),...(skipped?{conversations_not_included:skipped}:{})};
   const {canceled,filePath}=await dialog.showSaveDialog(window,{defaultPath:'chemez-data.json',filters:[{name:'JSON',extensions:['json']}]});
   if(canceled||!filePath)return {ok:false,canceled:true};
   await fs.writeFile(filePath,JSON.stringify(payload,null,2),'utf8');
-  return {ok:true,skipped};
+  return {ok:true,skipped,...(study?{}:{study_missing:true})};
 });
 // Only 204 means everything went; 503 means some stored files are left and the same call can be made again.
 async function deleteFromCloud(route,tok){

@@ -1089,3 +1089,38 @@ textarea::selection,input::selection{background:#2f8f5cb3;color:#ffffff}
 .engine-line{display:flex;justify-content:space-between;gap:16px;margin-top:10px;font-size:12.5px;line-height:1.5;color:#a9b8af;font-variant-numeric:tabular-nums}
 .engine-line p{margin:0;overflow-wrap:anywhere}
 .engine-line span{flex-shrink:0}
+
+/* Home screen: hero, message box and Study cards in one column that scrolls when the window is short. */
+main:has(.welcome){justify-content:flex-start;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#354039 transparent;scroll-padding-top:70px;container-type:scroll-state}
+main:has(.welcome) .topbar{position:sticky;top:0;flex:none;z-index:10}
+main:has(.welcome) .conversation-scroll{flex:none;margin-top:auto;z-index:2}
+main:has(.welcome) .composer-area{flex:none;margin-bottom:0;padding-bottom:20px;z-index:4}
+main:has(.welcome) .composer-area:has(.slash-menu){z-index:20}
+:root .app-shell main:has(.welcome) .suggestions{margin-top:14px}
+.welcome{padding-top:10px;padding-bottom:22px}
+.welcome .hero-mark{width:58px;height:62px;margin-bottom:16px}
+/* Scrolled content must not show through the see-through header. */
+@container scroll-state(scrollable:top){main:has(.welcome) .topbar{background:#0a110dd9;backdrop-filter:blur(14px)}}
+@media(max-height:760px){
+  .welcome{padding-top:0;padding-bottom:14px}
+  .welcome .hero-mark{width:42px;height:45px;margin-bottom:8px}
+  .welcome h1{font-size:28px;margin-bottom:5px}
+  main:has(.welcome) .composer-area{padding-bottom:14px}
+  :root .app-shell main:has(.welcome) .suggestions{margin-top:8px}
+}
+@media(max-height:680px){
+  main:has(.welcome) .topbar{height:52px;min-height:52px}
+  .welcome{padding-bottom:10px}
+  .welcome .hero-mark{display:none}
+  .welcome h1{font-size:25px}
+  .welcome>p{font-size:12.5px;line-height:1.4}
+  main:has(.welcome) .composer{padding-block:12px 9px}
+  main:has(.welcome) .composer textarea{min-height:40px}
+  main:has(.welcome) .composer-area{padding-bottom:10px}
+}
+/* The sidebar keeps its words but gives the chat more room in a small window. */
+@media(min-width:721px) and (max-width:860px){.app-shell:not(.sidebar-collapsed) .sidebar{width:188px;min-width:188px;padding-inline:12px}.navigation-action kbd{display:none}}
+
+/* Make flashcards from the open chat. */
+:root .app-shell .topbar .study-from-chat{width:auto;padding:0 12px;gap:7px;font-size:12px;white-space:nowrap}
+@media(max-width:900px){.study-from-chat span{display:none}}

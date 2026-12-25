@@ -62,13 +62,13 @@ export interface Bridge {
   whisperStatus?():Promise<{available:boolean;model:string|null}>;
   transcribe?(wavBase64:string):Promise<{text:string}>;
   onShellAction?(listener:(action:'new-chat'|'quick-ask'|'session-expired')=>void):()=>void;
-  account?():Promise<{method:'google'|'email'|'publik'|'test'|null;google_ready:boolean;profile_complete?:boolean;name?:string;email?:string;expired?:boolean;offline?:boolean}>;
+  account?():Promise<{method:'google'|'email'|'publik'|'test'|null;account_key?:string;google_ready:boolean;profile_complete?:boolean;name?:string;email?:string;expired?:boolean;offline?:boolean}>;
   signIn?(method:'google'|'email'|'publik',credentials?:{email:string;password:string;mode:'login'|'signup'}):Promise<{ok:boolean;code?:string;message?:string;config?:ConfigState;signed_out?:boolean}>;
   cancelSignIn?():Promise<void>;
   resetPassword?(email:string):Promise<{ok:boolean;message?:string}>;
   sendVerificationEmail?(email:string):Promise<{ok:boolean;message?:string}>;
   signOut?():Promise<{ok:boolean}>;
-  exportData?():Promise<{ok:boolean;canceled?:boolean;skipped?:number}>;
+  exportData?():Promise<{ok:boolean;canceled?:boolean;skipped?:number;study_missing?:boolean}>;
   deleteAllChats?():Promise<{ok:boolean;message?:string}>;
   deleteAccount?(confirmText:string):Promise<{ok:boolean;message?:string}>;
   getProfile?():Promise<UserProfile|null>;

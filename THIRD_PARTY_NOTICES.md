@@ -100,3 +100,28 @@ NMRShiftDB2 data is made available under an extended ODC Open Database License (
 https://nmrshiftdb.nmr.uni-koeln.de for the licence text. This derived table is a derivative
 database and is shared under the same licence; software built with the data must be open
 source (ChemEZ is MIT-licensed). NMRShiftDB2 is by Stefan Kuhn and the NMRShiftDB contributors.
+
+## ts-fsrs (flashcard scheduling)
+
+`core/ui/src/fsrsSchedule.ts` is a small port of the scheduling maths in ts-fsrs 6.0.1
+(https://github.com/open-spaced-repetition/ts-fsrs), used under the MIT License.
+
+Copyright (c) 2026 Open Spaced Repetition
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

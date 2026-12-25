@@ -1,3 +1,4 @@
+import {typedCharge} from './chemText';
 // Plain-text sub/superscripts the model writes ("S_N2", "H_2O", "Br^-", "Fe^{3+}") become inline math,
 // so they render as real subscripts and superscripts. Code and existing math are left alone.
 const PROTECTED=/(```[\s\S]*?```|`[^`\n]*`|\$\$[\s\S]*?\$\$|\$[^$\n]+\$)/;
@@ -11,8 +12,10 @@ const MECHANISM=/\bS\s?(?:\$\s*)?(?:\\?_\s*)?(?:\{\s*)?(?:\\mathrm\{)?N(?:\})?(?
 // two-letter element among several (so "OK", "CO" in a sentence's caps, or "I" stay as text).
 const ELEMENTS=new Set('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu'.split(' '));
 const SUBSCRIPT='₀₁₂₃₄₅₆₇₈₉',SUPERSCRIPT='⁰¹²³⁴⁵⁶⁷⁸⁹';
-const FORMULA=/(?<![\w$\\{])((?:\((?:[A-Z][a-z]?[0-9₀-₉]*)+\)[0-9₀-₉]*|[A-Z][a-z]?[0-9₀-₉]*){1,8})([⁰-⁹¹²³]*[⁺⁻]|[+\-−](?![\w+\-−]))?(?![\w])/g;
+// A leading number is the coefficient in an equation ("5Fe2+", "4H2O") and stays outside the formula.
+const FORMULA=/(?<![\w$\\{])(\d{1,3})?((?:\((?:[A-Z][a-z]?[0-9₀-₉]*)+\)[0-9₀-₉]*|[A-Z][a-z]?[0-9₀-₉]*){1,8})([⁰-⁹¹²³]*[⁺⁻]|[+\-−](?![\w+\-−]))?(?![\w])/g;
 function formula(token:string,charge:string|undefined){
+  if(charge)[token,charge]=typedCharge(token,charge);
   const symbols=token.match(/[A-Z][a-z]?/g)||[];
   if(!symbols.length||!symbols.every(symbol=>ELEMENTS.has(symbol))||/[a-z]{2}/.test(token.replace(/[A-Z][a-z]/g,'X')))return null;
   const counted=/[0-9₀-₉]/.test(token),twoLetter=symbols.some(symbol=>symbol.length===2);
@@ -21,11 +24,14 @@ function formula(token:string,charge:string|undefined){
   const sign=charge?charge.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]/g,d=>String(SUPERSCRIPT.indexOf(d))).replace('⁺','+').replace('⁻','-').replace('−','-').replace('^',''):'';
   return `$\\ce{${plain}${sign?'^{'+sign+'}':''}}$`;
 }
+// "Cr2O7^2-", "CH3COO^-": a caret charge after a whole formula. Single symbols ("Br^-") are left to SUP.
+const CARET=/(?<![\w$\\{])(\d{1,3})?((?:[A-Z][a-z]?\d*){2,8}|[A-Z][a-z]?\d+)\^(?:\{(\d*[+\-−])\}|(\d*[+\-−])(?![\w]))/g;
 export function chemScripts(text:string){
   text=text.replace(MECHANISM,'S_N$1');
+  text=text.split(PROTECTED).map((part,index)=>index%2?part:part.replace(CARET,(whole,count,token,braced,bare)=>{const math=formula(token,'^'+(braced||bare));return math?(count||'')+math:whole;})).join('');
   return text.split(PROTECTED).map((part,index)=>index%2?part:part
     .replace(SUB,(_m,before,base,sub)=>`${before}$\\mathrm{${base}_${group(sub)}}$`)
-    .replace(SUP,(_m,before,base,sup)=>`${before}$\\mathrm{${base}^${group(sup)}}$`)).join('')
+    .replace(SUP,(_m,before,base,sup)=>/\d/.test(base)?`${before}$\\ce{${base}^${group(sup)}}$`:`${before}$\\mathrm{${base}^${group(sup)}}$`)).join('')
     // Second pass, outside any math just produced: plain formulas.
-    .split(PROTECTED).map((part,index)=>index%2?part:part.replace(FORMULA,(whole,token,charge)=>formula(token,charge)??whole)).join('');
+    .split(PROTECTED).map((part,index)=>index%2?part:part.replace(FORMULA,(whole,count,token,charge)=>{const math=formula(token,charge);return math?(count||'')+math:whole;})).join('');
 }

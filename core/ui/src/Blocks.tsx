@@ -13,7 +13,7 @@ import 'katex/contrib/mhchem';
 import 'katex/dist/katex.min.css';
 import 'highlight.js/styles/github.css';
 import type {Block,Molecule} from './types';
-import {displayName,plainChem,chemArrows,moleculeCaption} from './chemText';
+import {displayName,caretCharges,plainChem,chemArrows,moleculeCaption} from './chemText';
 import {academic} from './italics';
 import {titleCase} from './titleCase';
 import {RenderBoundary} from './RenderBoundary';
@@ -46,7 +46,7 @@ function structureStyle(svg:string):CSSProperties|undefined{
 export function Formula({value}:{value:string}){
   const match=value.match(/^(.*?)([+-]\d*)$/);
   const body=match?match[1]:value;
-  return <>{body.split(/(\d+)/).map((part,index)=>/^\d+$/.test(part)?<sub key={index}>{part}</sub>:part)}{match&&<sup>{match[2]}</sup>}</>;
+  return <>{body.split(/(\d+)/).map((part,index)=>/^\d+$/.test(part)?<sub key={index}>{part}</sub>:part)}{match&&<sup>{match[2].slice(1)}{match[2][0]==='-'?'\u2212':'+'}</sup>}</>;
 }
 export {displayName};
 // "Proton transfer: the base takes the H" → the stage name in weight, the explanation after it in regular text.
@@ -61,12 +61,12 @@ function familyLabel(family:string){const m=/^S(N)(1|2|Ar)$/.exec(family);return
 // Reagent text: inline math when the model wrote it; otherwise the card's own type with subscript
 // counts and superscript charges (AlCl3 -> AlCl₃, Et2O -> Et₂O, H3O+ -> H₃O⁺), so one line never
 // mixes KaTeX's serif with the sans-serif around it.
-function ChemText({text}:{text:string}){
+export function ChemText({text}:{text:string}){
   if(/[$\\]/.test(text))text=chemScripts(text);
   if(/[$\\]/.test(text))return <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[[rehypeKatex,{trust:false,strict:'ignore',throwOnError:false,maxExpand:1000,maxSize:20}]]} skipHtml components={{p:({children})=><>{children}</>}}>{text}</ReactMarkdown>;
-  text=chemArrows(text);
-  return <>{text.split(/((?:[A-Z][a-z]?|\))\d+|(?<=[A-Za-z\d)\]])[+\u2212-](?=$|[\s;,)]))/).map((part,index)=>{
-    if(/^[+\u2212-]$/.test(part))return <sup key={index}>{part==='+'?'+':'\u2212'}</sup>;
+  text=caretCharges(chemArrows(text));
+  return <>{text.split(/((?:[A-Z][a-z]?|\))\d+|\^\d*[+\u2212-]|(?<=[A-Za-z\d)\]])[+\u2212-](?=$|[\s;,)]))/).map((part,index)=>{
+    if(/^(?:\^\d*)?[+\u2212-]$/.test(part))return <sup key={index}>{part.replace('^','').replace('-','\u2212')}</sup>;
     const match=part.match(/^((?:[A-Z][a-z]?|\)))(\d+)$/);return match&&!(match[1]==='E'&&/^[12]$/.test(match[2]))?<span key={index}>{match[1]}<sub>{match[2]}</sub></span>:part;})}</>;
 }
 function CopyValue({label,value,children,onError}:{label:string;value:string;children:ReactNode;onError:(text:string)=>void}){

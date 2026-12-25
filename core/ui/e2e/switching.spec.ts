@@ -104,6 +104,13 @@ test('composer collapses to a slim bar, preserves a draft and still sends with E
   await page.getByRole('heading',{name:'Chemistry, clearer.'}).click();
   await page.mouse.move(5,5);
   const form=page.locator('form.composer');
+  // The home screen keeps the full box, so the cards under it never move.
+  await page.waitForTimeout(700);
+  expect(await form.evaluate(el=>el.getBoundingClientRect().height)).toBeGreaterThan(80);
+  await history(page).getByRole('button',{name:'Ethanol polarity',exact:true}).click();
+  await page.getByRole('textbox',{name:'Chemistry question'}).fill('Draw ethanol');
+  await page.locator('.message.assistant').click();
+  await page.mouse.move(5,5);
   await expect.poll(async()=>await form.evaluate(el=>el.getBoundingClientRect().height)).toBeLessThanOrEqual(58);
   await expect(page.getByRole('textbox',{name:'Chemistry question'})).toHaveValue('Draw ethanol');
   await expect(page.getByRole('button',{name:'Chat tools'})).toBeHidden();

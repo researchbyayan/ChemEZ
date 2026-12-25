@@ -14,6 +14,8 @@ for(const dir of ['desktop','core/shared']){
  }
 }
 const pkg=JSON.parse(await readFile(path.join(root,'package.json'),'utf8'));
+// Publik sign-in reads this file inside the app. Without it every packaged copy refuses to sign in.
+await cp(path.join(root,'publik-app-token.txt'),path.join(stage,'publik-app-token.txt')).catch(error=>{throw error.code==='ENOENT'?new Error('publik-app-token.txt is missing, so Sign in with Publik would fail in this build.'):error;});
 const copied=new Set();
 async function copyPackage(name){
  if(copied.has(name))return;copied.add(name);
