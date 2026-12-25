@@ -57,6 +57,7 @@ jobs:
       - run: npm run build
       - run: npm run bundle:backend
       - run: npm run stage:app
+      - run: npm run stage:engine
       - name: Package signed native installer (no publication)
         shell: bash
         run: npx electron-builder --config release-config/public.cjs --publish never --${{ runner.os == 'macOS' && 'mac' || 'win' }} --${{ matrix.arch }}

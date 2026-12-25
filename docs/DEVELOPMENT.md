@@ -85,13 +85,37 @@ npm run package
 
 Outputs are in `release/`: macOS DMG, Windows NSIS installer, or Linux AppImage.
 `npm run package:dir` creates an unpacked app. `npm run bundle:backend` freezes the
-Python service into `backend-dist/chemez-backend`; Electron Builder copies the
-entire runtime into the application's resources. The macOS Intel build currently
+Python service into `backend-dist/chemez-backend`; `npm run stage:engine` prepares
+`build/engine`, which Electron Builder copies into the application's resources. The macOS Intel build currently
 requires macOS 14+ because of the bundled NumPy wheel.
 
 The CI matrix builds Apple Silicon macOS, Intel macOS, x64 Windows, and x64 Linux
 natively. Windows/Linux and Apple Silicon results are unverified until that CI
 runs. A build on Intel macOS does not validate an Apple Silicon binary.
+
+### Bundled or downloaded engine
+
+`scripts/stage-engine.mjs` packages the chemistry engine in one of two ways:
+
+- **Bundled** (default, and every normal push or pull request): the whole engine is inside the installer.
+- **Download**, when `CHEMEZ_ENGINE_REPO=owner/name` is set: the installer carries only
+  `backend/engine.json` (address, size and SHA-256). The archive is written to
+  `build/engine-archive/<target>/<sha256>.tar.gz`, `scripts/upload-engine.py` puts it in that public
+  Hugging Face model repo, and the app downloads it on first launch.
+
+To try a download-mode app without uploading, start it with `CHEMEZ_ENGINE_ARCHIVE` set to the local
+archive path. Size and hash are still checked.
+
+In GitHub Actions, manual runs and release tags of the native build workflow use download mode when these exist:
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `HF_ENGINE_REPO` | Actions variable | `owner/name` of an existing public, ungated model repo |
+| `HF_TOKEN` | Actions secret | Fine-grained Hugging Face token with write access to that repo's contents |
+
+Without the variable the engine stays bundled. With the variable but no token, the build fails. The
+signed release workflow always bundles. Keep old archives in the repo: installed copies of earlier
+versions still download theirs.
 
 ## Publishing an update
 

@@ -40,8 +40,29 @@ jobs:
           - os: ubuntu-22.04
             target: linux-x64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
+      # Pushes, pull requests and v-tags always bundle the engine and never see a secret. A manual run or a
+      # release tag moves it to Hugging Face when the HF_ENGINE_REPO variable is set.
+      - name: Choose engine mode
+        id: engine
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && !startsWith(github.ref_name, 'v'))
+        shell: bash
+        env:
+          ENGINE_REPO: ${{ vars.HF_ENGINE_REPO }}
+          HAS_TOKEN: ${{ secrets.HF_TOKEN != '' }}
+        run: |
+          if [ -z "$ENGINE_REPO" ]; then
+            echo "::notice::HF_ENGINE_REPO is not set: the engine stays bundled in the installer."
+          elif [ "$HAS_TOKEN" != "true" ]; then
+            echo "::error::HF_ENGINE_REPO is set but the HF_TOKEN secret is missing. Add the secret or remove the variable."
+            exit 1
+          elif ! [[ "$ENGINE_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::HF_ENGINE_REPO must be a Hugging Face model repo written as owner/name."
+            exit 1
+          else
+            echo "repo=$ENGINE_REPO" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -57,19 +78,33 @@ jobs:
       - run: npm run test:backend
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - name: Install Hugging Face uploader
+        if: steps.engine.outputs.repo != ''
+        run: python -m pip install --quiet huggingface_hub==0.36.0
       # Unsigned candidates are ad-hoc signed as a whole on macOS: without a sealed bundle,
       # Apple silicon Macs report the downloaded app as "damaged". Hardened runtime needs a
       # real Developer ID, so it stays off here (the signed release workflow keeps it on).
       - name: Package (macOS, ad-hoc signed)
         if: runner.os == 'macOS'
         run: npm run package -- -c.mac.identity=- -c.mac.hardenedRuntime=false
+        env:
+          CHEMEZ_ENGINE_REPO: ${{ steps.engine.outputs.repo }}
       - name: Package
         if: runner.os != 'macOS'
         run: npm run package
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          CHEMEZ_ENGINE_REPO: ${{ steps.engine.outputs.repo }}
       - name: Check bundle sizes
         run: node scripts/check-size.mjs
+      # Before the packaged smokes, so they do a real first-launch download. Four jobs share the repo;
+      # the script retries when another one commits first.
+      - name: Upload engine to Hugging Face
+        if: steps.engine.outputs.repo != ''
+        run: python scripts/upload-engine.py
+        env:
+          CHEMEZ_ENGINE_REPO: ${{ steps.engine.outputs.repo }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
       - run: npm run smoke:backend
       - name: Packaged Electron smoke
         if: runner.os != 'Linux'
@@ -107,7 +142,8 @@ jobs:
           if-no-files-found: error
   publish:
     if: startsWith(github.ref, 'refs/tags/') && !startsWith(github.ref_name, 'v')
-    needs: desktop
+    # Any failed check, engine upload or packaged smoke on any target stops the release.
+    needs: [checks, desktop]
     runs-on: ubuntu-22.04
     permissions:
       contents: write

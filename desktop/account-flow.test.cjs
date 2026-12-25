@@ -43,7 +43,7 @@ delete process.env.CHEMEZ_TEST_SKIP_PUBLIK;delete process.env.CHEMEZ_PROFILE;
 // main.cjs only makes its window once Electron is ready; hand it the stand-in window here.
 const mainFile=require.resolve('./main.cjs'),main=new Module(mainFile,module);
 main.filename=mainFile;main.paths=Module._nodeModulePaths(__dirname);
-main._compile(fs.readFileSync(mainFile,'utf8')+'\nmodule.exports.useWindow=value=>{window=value;};',mainFile);
+main._compile(fs.readFileSync(mainFile,'utf8')+'\nmodule.exports.useWindow=value=>{window=value;};module.exports.useBackendReady=value=>{backendReady=value;};',mainFile);
 main.exports.useWindow(window);
 const {createAccountData}=require('./account-data.cjs');
 const event={sender:webContents,senderFrame:mainFrame};
@@ -132,4 +132,23 @@ test('a browser sign-in can be cancelled, and signed-out screens list no chats',
 test('an account name can never leave the accounts folder',async()=>{
   const data=createAccountData({userData,callBackend:async()=>{throw new Error('not reached');}});
   for(const bad of ['..','../x','',null,undefined,A+'/..',[A],'publik-xyz'])await assert.rejects(data.removeAccount(bad),/Invalid account/);
+});
+test('while the engine is still downloading, sign-in and an answer can be cancelled',async()=>{
+  let ready;main.exports.useBackendReady(new Promise(resolve=>{ready=resolve;}));
+  try{
+    const first=signIn(A);
+    await new Promise(resolve=>setTimeout(resolve,20));
+    await call('chemez:sign-in-cancel');
+    assert.equal((await first).code,'CANCELLED');
+    assert.deepEqual(backend.log,[]);
+    const second=signIn(B);
+    await new Promise(resolve=>setTimeout(resolve,20));
+    ready();
+    assert.equal((await second).ok,true);assert.equal(backend.session,B);
+    main.exports.useBackendReady(new Promise(()=>{}));
+    const answer=call('chemez:chat',{text:'What is benzene?',images:[]});
+    await new Promise(resolve=>setTimeout(resolve,20));
+    await call('chemez:cancel');await answer;
+    assert.deepEqual(sent.at(-1),['chemez:event',{type:'finished'}]);
+  }finally{main.exports.useBackendReady(undefined);}
 });

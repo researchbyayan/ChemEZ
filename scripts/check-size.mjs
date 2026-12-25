@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readEngine } from './engine-mode.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -9,6 +10,7 @@ const BUDGETS = {
   dist: 40 * MB,
   backend: 350 * MB,
   installer: 250 * MB,
+  engineArchive: 250 * MB,
 };
 
 function formatBytes(bytes) {
@@ -140,6 +142,23 @@ if (backendBytes !== null) {
   }
 } else {
   lines.push('| `backend-dist/chemez-backend/` | - | not present |');
+}
+
+// build/engine: what the installer carries, and the archive it downloads in download mode
+const stagedEngine = path.join(root, 'build/engine');
+if (fs.existsSync(stagedEngine)) {
+  const engine = readEngine(stagedEngine);
+  if (engine.mode === 'download') {
+    const { size, unpacked } = engine.descriptor;
+    const over = size > BUDGETS.engineArchive;
+    if (over) warnings.push(`engine download is ${formatBytes(size)} (budget ${formatBytes(BUDGETS.engineArchive)})`);
+    lines.push(`| Engine in installer | - | downloaded on first launch |`);
+    lines.push(
+      `| Engine download | ${formatBytes(size)} | ${over ? 'WARN: over' : 'OK'} (budget ${formatBytes(BUDGETS.engineArchive)}); ${formatBytes(unpacked)} unpacked |`
+    );
+  } else {
+    lines.push(`| Engine in installer | ${formatBytes(dirSize(stagedEngine))} | bundled |`);
+  }
 }
 
 // release/ installers

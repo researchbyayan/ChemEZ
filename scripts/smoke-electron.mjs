@@ -4,6 +4,7 @@ import {createServer} from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {root} from './python-path.mjs';
+import {launchTimeout,waitForEngine} from './engine-mode.mjs';
 process.env.CHEMEZ_TEST_SKIP_PUBLIK='1'; // throwaway test profiles skip Sign in with publik
 const packaged=process.argv.includes('--packaged');
 const localOllama=process.argv.includes('--local-ollama');
@@ -45,9 +46,10 @@ const args=packaged?[]:[path.join(root,'desktop','main.cjs')];
 if(process.argv.includes('--no-sandbox'))args.push('--no-sandbox');
 let instance;
 try{
-  instance=await electron.launch({executablePath,args,env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:60000});
-  const page=await instance.firstWindow();
+  instance=await electron.launch({executablePath,args,env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:launchTimeout(executablePath)});
+  const page=await instance.firstWindow({timeout:launchTimeout(executablePath)});
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  await waitForEngine(page,executablePath);
   await expect(page.getByRole('heading',{name:/Chemistry, clearer/})).toBeVisible();
   // Exercise the real main-process window actions, not a mocked renderer bridge. Xvfb has no
   // window manager, so maximize cannot change there.

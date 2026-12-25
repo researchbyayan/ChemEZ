@@ -27,6 +27,13 @@ contextBridge.exposeInMainWorld('chemez', {
     ipcRenderer.on('chemez:update', listener);
     return () => ipcRenderer.removeListener('chemez:update', listener);
   },
+  engine: () => ipcRenderer.invoke('chemez:engine'),
+  engineRetry: () => ipcRenderer.invoke('chemez:engine-retry'),
+  onEngine: (callback) => {
+    const listener = (_event, value) => callback(value);
+    ipcRenderer.on('chemez:engine-state', listener);
+    return () => ipcRenderer.removeListener('chemez:engine-state', listener);
+  },
   request: (command, payload) => ipcRenderer.invoke('chemez:request', command, payload),
   chat: (payload) => ipcRenderer.invoke('chemez:chat', payload),
   cancel: () => ipcRenderer.invoke('chemez:cancel'),

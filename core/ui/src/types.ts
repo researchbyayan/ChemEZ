@@ -29,6 +29,7 @@ export interface UserProfile{
   consent_at:string;
   updates_opt_in:boolean;
 }
+export interface EngineState {state:'ready'|'downloading'|'checking'|'unpacking'|'error';percent?:number;received?:number;total?:number;message?:string}
 export interface Bridge {
   platform?:string;
   appInfo?():Promise<import('./About').AppInformation>;
@@ -39,6 +40,9 @@ export interface Bridge {
   downloadUpdate?():Promise<void>;
   installUpdate?():Promise<void>;
   onUpdate?(callback:(value:import('./UpdateCard').UpdateState)=>void):()=>void;
+  engine?():Promise<EngineState>;
+  engineRetry?():Promise<void>;
+  onEngine?(callback:(value:EngineState)=>void):()=>void;
 
   appearance():Promise<{reducedTransparency:boolean}>;
   saveText(text:string):Promise<boolean>;

@@ -3,6 +3,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {root} from './python-path.mjs';
+import {readEngine} from './engine-mode.mjs';
 const pkg=JSON.parse(await readFile(path.join(root,'package.json'),'utf8'));
 const failures=[];const mode=process.argv[2];
 const result={schemaVersion:1,platform:process.platform,arch:process.arch,version:pkg.version,checks:[],artifacts:[]};
@@ -29,6 +30,8 @@ if(mode==='--artifacts'){
  for(const name of installers){const file=path.join(directory,name),data=await readFile(file);check(data.length<=250000000,'Installer ≤250,000,000 bytes: '+name);result.artifacts.push({name,bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')});}
  const appDir=process.platform==='darwin'?path.join(directory,process.arch==='arm64'?'mac-arm64':'mac','ChemEZ.app'):path.join(directory,'win-unpacked');
  const resources=process.platform==='darwin'?path.join(appDir,'Contents/Resources'):path.join(appDir,'resources');
+ let engine={mode:'invalid'};try{engine=readEngine(path.join(resources,'backend'));}catch(error){console.error(error.message);}
+ check(engine.mode!=='invalid','App contains the bundled engine or a valid engine.json ('+engine.mode+' mode).');result.engine=engine;
  const credits=JSON.parse(await readFile(path.join(root,'dist/release/credits.json'),'utf8'));
  check(!credits.missingLicenseFiles.length,'All required offline license texts collected.');
  const build=JSON.parse(await readFile(path.join(root,'dist/release/build.json'),'utf8'));
@@ -41,7 +44,8 @@ if(mode==='--artifacts'){
   for(const name of installers)check(run('xcrun',['stapler','validate',path.join(directory,name)]),'Notarization ticket is stapled to '+name);
   check(run('spctl',['--assess','--type','execute',appDir]),'Gatekeeper assessment passes.');
  }else if(process.platform==='win32'){
-  for(const file of [path.join(appDir,'ChemEZ.exe'),path.join(resources,'backend/chemez-backend.exe'),...installers.map(n=>path.join(directory,n))]){
+  // A downloaded engine is not in the installer: engine.json pins its SHA-256 instead of a signature.
+  for(const file of [path.join(appDir,'ChemEZ.exe'),...(engine.mode==='download'?[]:[path.join(resources,'backend/chemez-backend.exe')]),...installers.map(n=>path.join(directory,n))]){
    const script=`$s=Get-AuthenticodeSignature -LiteralPath '${file.replaceAll("'","''")}'; if($s.Status -ne 'Valid'){exit 1}`;
    check(run('powershell',['-NoProfile','-NonInteractive','-Command',script]),'Authenticode signature verifies: '+path.basename(file));
   }

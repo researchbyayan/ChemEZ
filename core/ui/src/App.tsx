@@ -26,6 +26,7 @@ import {startVoiceRecording,type VoiceRecorder} from './recorder';
 import {GlassEdges,storedGlassMode,type GlassMode} from './GlassEdges';
 import {Wordmark} from './Wordmark';
 import {UpdateCard} from './UpdateCard';
+import {EngineSetup} from './EngineSetup';
 import {ChatScrollbar} from './ChatScrollbar';
 import {HeroWord} from './HeroWord';
 import {errorMessage} from './errors';
@@ -287,18 +288,22 @@ export default function App(){
     const timer=setTimeout(()=>{void window.chemez.request('searchConversations',search.trim()).then(items=>{if(current)setResults(items);}).catch(e=>{if(current)setSearchError(errorMessage(e));}).finally(()=>{if(current)setSearching(false);});},180);
     return()=>{current=false;clearTimeout(timer);};
   },[search,searchOpen]);
+  // Loads the model setup and history. Only the newest load counts: one started before the engine was ready may still fail late.
+  const startupLoad=useRef(0);
+  const loadStartup=useCallback((again=false)=>{
+    const load=++startupLoad.current,initialActivity=activity.current;
+    const current=()=>startupLoad.current===load;
+    const read=<T,>(key:string,get:()=>Promise<T>)=>again?get():sharedRead(key,get);
+    if(again)setError('');
+    void Promise.all([
+      read('config',()=>window.chemez.request('getConfig')).then(value=>{if(current())setConfig(value);}),
+      read('startup-history',()=>window.chemez.request('listConversations')).then(items=>{if(current()&&activity.current===initialActivity)setConversations(items);})
+    ]).catch(e=>{if(current())setError(errorMessage(e));});
+  },[]);
   useEffect(()=>{
     if(!window.chemez){setError('Open ChemEZ in Electron with npm run dev. The browser preview cannot access desktop services.');return;}
     let active=true;
-    const initialActivity=activity.current;
-    void Promise.all([
-      sharedRead('config',()=>window.chemez.request('getConfig')).then(value=>{
-        if(active)setConfig(value);
-      }),
-      sharedRead('startup-history',()=>window.chemez.request('listConversations')).then(items=>{
-        if(active && activity.current===initialActivity)setConversations(items);
-      })
-    ]).catch(e=>{if(active)setError(errorMessage(e));});
+    loadStartup();
     const unsubscribe=window.chemez.onEvent(event=>{
       if(!active)return;
       if(event.type==='start'){
@@ -325,8 +330,8 @@ export default function App(){
         if(showing&&completedId)void window.chemez.request('getConversation',completedId).then(data=>{if(cidRef.current===completedId&&activity.current===completedActivity)setMessages(data.messages);}).catch(e=>setError(errorMessage(e)));
       }
     });
-    return()=>{active=false;unsubscribe();};
-  },[refresh]);
+    return()=>{active=false;startupLoad.current++;unsubscribe();};
+  },[refresh,loadStartup]);
   // Restore the latest saved turn, including lazy diagrams, until the user takes control.
   useEffect(()=>{
     if(!restoreLatest.current)return;
@@ -581,6 +586,7 @@ export default function App(){
       {levelOpen&&!signIn&&!aboutYouOpen&&<LevelChooser current={level} onChoose={chooseLevel} onClose={()=>{if(!level)chooseLevel('undergraduate');else setLevelOpen(false);}}/>}
       {help&&<Dialog title="Keyboard shortcuts" onClose={()=>setHelp(false)}><dl className="shortcut-list">{[['Search all chats','⌘ / Ctrl + K'],['New conversation','⌘ / Ctrl + Shift + O'],['Keyboard shortcuts','⌘ / Ctrl + /'],['Send question','Enter'],['New line','Shift + Enter'],['Edit last question','↑ in an empty composer'],['Close a dialog or menu','Esc']].map(([action,key])=><div key={action}><dt>{action}</dt><dd><kbd>{key}</kbd></dd></div>)}</dl><p className="muted">Paste or drop PNG, JPEG and WebP images into the composer.</p></Dialog>}
       {preview&&<Dialog title="Image preview" className="image-dialog" onClose={()=>setPreview(null)}><div className="image-viewer"><img style={{width:`${zoom}%`}} src={preview.dataUrl||`data:${preview.mime};base64,${preview.data}`} alt="Attached image"/></div><label className="zoom-control">Zoom <input type="range" aria-label="Image zoom" min="50" max="200" step="10" value={zoom} onChange={event=>setZoom(Number(event.target.value))}/><span>{zoom}%</span></label></Dialog>}
+      <EngineSetup onReady={()=>loadStartup(true)}/>
       {toast&&<div className="toast" role="status"><span>{toast.text}</span>{toast.undo&&<button onClick={()=>{toast.undo?.();setToast(null);}}>Undo</button>}<button aria-label="Dismiss notification" onClick={()=>setToast(null)}><i className="fas fa-times" aria-hidden="true"/></button></div>}
     </div>
   </>;

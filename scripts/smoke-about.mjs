@@ -1,6 +1,7 @@
 import {_electron as electron,expect} from '@playwright/test';
 import {mkdtemp,rm,mkdir} from 'node:fs/promises';import {createServer} from 'node:http';import path from 'node:path';import os from 'node:os';
 import {root} from './python-path.mjs';
+import {launchTimeout,waitForEngine} from './engine-mode.mjs';
 process.env.CHEMEZ_TEST_SKIP_PUBLIK='1'; // throwaway test profiles skip Sign in with publik
 const profile=await mkdtemp(path.join(os.tmpdir(),'ChemEZ release QA ü '));const packaged=process.argv.includes('--packaged');
 const captureReadme=process.argv.includes('--capture-readme');
@@ -16,8 +17,9 @@ const server=createServer((req,res)=>{let body='';req.on('data',chunk=>body+=chu
 let instance;
 try{
  const captureArgs=captureReadme?['--force-device-scale-factor=2']:[];
- instance=await electron.launch({...(executable?{executablePath:executable,args:captureArgs}:{args:[...captureArgs,path.join(root,'desktop/main.cjs')]}),env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:60000});
- const page=await instance.firstWindow();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ instance=await electron.launch({...(executable?{executablePath:executable,args:captureArgs}:{args:[...captureArgs,path.join(root,'desktop/main.cjs')]}),env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:launchTimeout(executable)});
+ const page=await instance.firstWindow({timeout:launchTimeout(executable)});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await waitForEngine(page,executable);
  await page.evaluate(()=>localStorage.setItem('chemez-level','undergraduate'));
  await page.evaluate(config=>window.chemez.request('saveConfig',config),{provider:'compatible',endpoint:`http://127.0.0.1:${server.address().port}/v1`,model:captureReadme?'ChemEZ demo':'release-fixture',auth_mode:'none'});await page.reload();
  if(process.argv.includes('--preview-only')||process.argv.includes('--capture-readme')){

@@ -3,6 +3,7 @@ import {mkdtemp,rm,mkdir} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import os from 'node:os';import path from 'node:path';
 import {root} from './python-path.mjs';
+import {launchTimeout,waitForEngine} from './engine-mode.mjs';
 process.env.CHEMEZ_TEST_SKIP_PUBLIK='1'; // throwaway test profiles skip Sign in with publik
 const cases=[
  {question:'Draw butane',name:'butane',raw:{blocks:[{type:'reaction',reactants:[{smiles:'CCCC',label:'Butane'}],products:[{smiles:'CCCC',label:'Butane'}],reagents:'None',conditions:'None',caption:'Structure of Butane'}]}},
@@ -14,9 +15,10 @@ const profile=await mkdtemp(path.join(os.tmpdir(),'ChemEZ mechanism preview '));
 let current=cases[0];
 const server=createServer((req,res)=>{req.resume();req.on('end',()=>{res.writeHead(200,{'Content-Type':'text/event-stream'});res.end('data: '+JSON.stringify({choices:[{delta:{content:JSON.stringify(current.raw)}}]})+'\n\ndata: [DONE]\n\n');});});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-const app=await electron.launch({...(process.env.CHEMEZ_ELECTRON_EXE?{executablePath:process.env.CHEMEZ_ELECTRON_EXE,args:[]}:{args:[path.join(root,'desktop/main.cjs')]}),env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:60000});
+const app=await electron.launch({...(process.env.CHEMEZ_ELECTRON_EXE?{executablePath:process.env.CHEMEZ_ELECTRON_EXE,args:[]}:{args:[path.join(root,'desktop/main.cjs')]}),env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:launchTimeout(process.env.CHEMEZ_ELECTRON_EXE)});
 try{
- const page=await app.firstWindow(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const page=await app.firstWindow({timeout:launchTimeout(process.env.CHEMEZ_ELECTRON_EXE)}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await waitForEngine(page,process.env.CHEMEZ_ELECTRON_EXE);
  await page.evaluate(()=>localStorage.setItem('chemez-level','undergraduate'));
  await page.evaluate(config=>window.chemez.request('saveConfig',config),{provider:'compatible',model:'mechanism-fixture',endpoint:`http://127.0.0.1:${server.address().port}/v1`,auth_mode:'none'});await page.reload();
  await mkdir(path.join(root,'tmp/mechanism-fixes/screenshots'),{recursive:true});

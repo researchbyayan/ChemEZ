@@ -4,6 +4,7 @@ import {mkdtemp,readFile,rm,mkdir} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {root} from './python-path.mjs';
+import {launchTimeout,waitForEngine} from './engine-mode.mjs';
 process.env.CHEMEZ_TEST_SKIP_PUBLIK='1'; // throwaway test profiles skip Sign in with publik
 const calls=[];
 const server=createServer((request,response)=>{
@@ -24,10 +25,12 @@ let app;
 try{
  const packaged=process.argv.includes('--packaged');
  const executable=process.env.CHEMEZ_ELECTRON_EXE||path.join(root,'release',process.platform==='darwin'?(process.arch==='arm64'?'mac-arm64':'mac')+'/ChemEZ.app/Contents/MacOS/ChemEZ':process.platform==='win32'?'win-unpacked/ChemEZ.exe':'linux-unpacked/chemez');
+ const packagedExe=packaged?executable:undefined;
  const args=packaged?[]:[path.join(root,'desktop/main.cjs')];
  if(process.argv.includes('--no-sandbox'))args.push('--no-sandbox');
- app=await electron.launch({...(packaged?{executablePath:executable}:{}),args,env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:60000});
- const page=await app.firstWindow();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ app=await electron.launch({...(packaged?{executablePath:executable}:{}),args,env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:launchTimeout(packagedExe)});
+ const page=await app.firstWindow({timeout:launchTimeout(packagedExe)});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await waitForEngine(page,packagedExe);
  await expect(page.getByRole('textbox',{name:'Chemistry question'})).toBeVisible({timeout:60000});
  const welcome=page.getByRole('dialog',{name:'Welcome to ChemEZ'});
  if(await welcome.isVisible().catch(()=>false)||await welcome.waitFor({timeout:5000}).then(()=>true,()=>false))await welcome.getByRole('radio',{name:/University/}).click();

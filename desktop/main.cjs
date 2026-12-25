@@ -17,11 +17,22 @@ const token = randomBytes(32).toString('hex');
 const root = path.join(__dirname, '..');
 if (process.env.CHEMEZ_PROFILE) app.setPath('userData', path.resolve(process.env.CHEMEZ_PROFILE));
 const dev = !app.isPackaged && process.env.CHEMEZ_DEV === '1';
-function launchBackend() {
+// Installed copies either carry the engine or download it on first launch (engine.cjs).
+let startupGate = Promise.resolve(), appShown = false;
+const engine = require('./engine.cjs').createEngine({
+  resources:path.join(process.resourcesPath || root,'backend'), userData:app.getPath('userData'), packaged:app.isPackaged,
+  archive:process.env.CHEMEZ_ENGINE_ARCHIVE,
+  send:value => {
+    if (!window || window.isDestroyed()) return;
+    window.webContents.send('chemez:engine-state',value);
+    if (value.state !== 'ready') showApp(); // its progress and errors are shown in the app itself
+  }
+});
+function launchBackend(enginePath) {
   const spawned=timer('backend.spawn');
   return new Promise((resolve, reject) => {
     const executable = app.isPackaged
-      ? path.join(process.resourcesPath, 'backend', process.platform === 'win32' ? 'chemez-backend.exe' : 'chemez-backend')
+      ? enginePath
       : process.env.CHEMEZ_PYTHON || path.join(root,'.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
     const service = child = spawn(executable, app.isPackaged ? [] : [path.join(root,'core','backend','run.py')], {
       env: {...process.env, ...(process.env.CHEMEZ_PROFILE?{}:{CHEMEZ_EVAL_CAPTURE:''}), CHEMEZ_TOKEN:token, CHEMEZ_DATA_DIR:app.getPath('userData'), PYTHONUNBUFFERED:'1'},
@@ -49,7 +60,8 @@ function launchBackend() {
     service.on('exit', () => {
       clearTimeout(timeout);
       if (!ready) reject(new Error('The chemistry backend exited during startup. Run npm run setup.'));
-      else if (!stopping) {
+      // A downloaded engine that never became healthy is handled by startBackend.
+      else if (!stopping && (service.healthy || !engine.managed)) {
         activeRequest?.abort();
         baseURL = undefined;
         recentRestarts = recentRestarts.filter(time=>Date.now()-time<60000);
@@ -68,16 +80,49 @@ function launchBackend() {
   });
 }
 async function startBackend() {
+  if (!engine.managed) return startService(await engine.ensure());
+  // A downloaded engine: problems are shown in the app with a retry, so this waits instead of failing.
+  for (;;) {
+    try {
+      const enginePath = await engine.ensure();
+      try { await startService(enginePath); }
+      catch (error) {
+        if (stopping) throw error;
+        child?.kill();
+        await engine.startFailed();
+        continue;
+      }
+      void engine.healthy();
+      return;
+    } catch (error) {
+      if (stopping) return new Promise(() => {}); // quitting: nothing left to report
+      throw error;
+    }
+  }
+}
+async function startService(enginePath) {
   const healthy=timer('backend.health');
-  await launchBackend();
+  await launchBackend(enginePath);
+  const service=child;
   for(let attempt=0;attempt<100;attempt++){
-    try{const response=await fetch(baseURL+'/health',{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(2000)});if(response.ok){healthy();return;}}catch{}
+    if(engine.managed&&(service.exitCode!==null||service.signalCode!==null))break;
+    try{const response=await fetch(baseURL+'/health',{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(2000)});if(response.ok){service.healthy=true;healthy();return;}}catch{}
     await new Promise(resolve=>setTimeout(resolve,100));
   }
   throw new Error('The chemistry service failed its startup health check.');
 }
+// The first download can take minutes: stopping a request must not have to wait for it.
+function orAborted(promise, signal) {
+  if (!signal) return promise;
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    if (signal.aborted) return stop();
+    signal.addEventListener('abort',stop,{once:true});
+    Promise.resolve(promise).then(resolve,reject).finally(() => signal.removeEventListener('abort',stop));
+  });
+}
 async function callBackend(method, route, body, signal) {
-  await backendReady;
+  await orAborted(backendReady,signal);
   return sendToBackend(method, route, body, signal);
 }
 async function sendToBackend(method, route, body, signal) {
@@ -95,6 +140,8 @@ async function sendToBackend(method, route, body, signal) {
 function trusted(event) {
   if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error('Untrusted IPC sender.');
 }
+ipcMain.handle('chemez:engine', event => { trusted(event); return engine.state(); });
+ipcMain.handle('chemez:engine-retry', event => { trusted(event); return engine.retry(); });
 ipcMain.handle('chemez:publik-plan', async (event) => {
   trusted(event);
   const {choice}=await publik.offerPlan(publikUI);
@@ -120,6 +167,7 @@ ipcMain.handle('chemez:publik-use', async (event, use) => {
 ipcMain.handle('chemez:request', async (event, command, payload) => {
   trusted(event);
   const [method, route] = resolveRoute(command,payload);
+  await startupGate; // the app can be on screen before a returning person's session is restored
   if(!signedInNow() && ['listConversations','searchConversations','listDiagrams'].includes(command))return [];
   const body = command === 'resolveCitation' ? {citation:payload.citation} : command === 'rewindConversation' ? {before_message_id:payload.before_message_id} : command === 'suggestQuestion' ? {mode:payload.mode,command:payload.command||''} : command === 'updateConversation' ? {title:payload.title,pinned:payload.pinned,...(typeof payload.archived==='boolean'?{archived:payload.archived}:{})} : ['structure3d','analyseStructure'].includes(command) ? {smiles:payload.smiles} : ['saveConfig','saveVisionConfig','loadModels'].includes(command) ? payload : undefined;
   return (await callBackend(method, route, body)).json();
@@ -350,6 +398,11 @@ function createWindow() {
 function loadApp() {
   if (dev) window.loadURL('http://127.0.0.1:5173'); else window.loadFile(path.join(root,'dist','index.html'));
 }
+function showApp() {
+  if (appShown || !window || window.isDestroyed()) return;
+  appShown = true;
+  loadApp();
+}
 // Sign in with Publik: its screens are message boxes on the main window, and the sign-in is a modal child
 // window with an in-memory session. The app's own screens load only after the gate.
 function publikSignInWindow(parent, embedUrl) {
@@ -550,6 +603,7 @@ async function endSession(){
 }
 ipcMain.handle('chemez:account', async (event) => {
   trusted(event);
+  await startupGate;
   // Smoke suites use a throwaway profile and skip sign-in, as they skip the publik gate.
   if(process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.CHEMEZ_TEST_SIGN_IN)return {method:'test',google_ready:GOOGLE_READY,profile_complete:true};
   const method=readAccount()?.method;
@@ -668,6 +722,9 @@ ipcMain.handle('chemez:sign-in', async (event, method, credentials) => {
   }
   // Nothing about the previous account changes until the backend has opened the new one.
   try{
+    // The engine may still be downloading: Cancel, or choosing another method, ends the wait.
+    try{await orAborted(backendReady,attempt.signal);}
+    catch(e){if(attempt.signal.aborted)return {ok:false,code:'CANCELLED',message:'Sign-in was cancelled.'};throw e;}
     activeRequest?.abort();
     await setHistorySession(historyPayload);
   }catch(e){return {ok:false,message:e?.message||'Sign-in did not finish. Try again.'};}
@@ -722,17 +779,22 @@ else {
     // Returning publik users are checked at start (their sign-in can lapse); everyone else meets the sign-in screen or restores their safeStorage session.
     const savedMethod=readAccount()?.method;
     const skipGate=process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.PUBLIK_SELF_TEST;
-    let gate=Promise.resolve();
+    // Without an engine yet, show the app now for its progress, and restore the session once the engine runs.
+    const engineReady=engine.state().state==='ready';
+    if(!engineReady)showApp();
+    let gate=engineReady?Promise.resolve():backendReady;
     if(!skipGate&&savedMethod==='publik'){
-      gate=publik.ensureSignedIn(publikUI).then(async publikSession=>{
+      gate=gate.then(()=>publik.ensureSignedIn(publikUI)).then(async publikSession=>{
         const session=publikHistorySession(publikSession);
         if(session){await setHistorySession(session);await accountData.switchKeys(session.subject);accountSubject=session.subject;}
         await connectPublikIfUnset();
       }).catch(()=>{});
-    }else if(!skipGate&&(savedMethod==='google'||savedMethod==='email'))gate=restoreSession();
+    }else if(!skipGate&&(savedMethod==='google'||savedMethod==='email'))gate=gate.then(restoreSession);
+    else gate=Promise.resolve();
     // A profile saved from another computer is fetched before the first screen, so About you is not asked twice.
     gate=gate.then(async()=>{if(accountSubject&&!readProfile())await pullProfileFromCloud();}).catch(()=>{});
-    gate.then(()=>{if(window&&!window.isDestroyed())loadApp();});
+    startupGate=gate;
+    gate.then(showApp);
     updater.start();
     appTray = createAppTray({
       Tray, Menu, nativeImage, root,
@@ -747,5 +809,5 @@ else {
   }).catch(error=>{dialog.showErrorBox('ChemEZ could not start',error.message);app.quit();});
   app.on('will-quit',() => {try{globalShortcut.unregisterAll();}catch{}});
   app.on('window-all-closed',() => app.quit());
-  app.on('before-quit',() => {stopping=true;activeRequest?.abort();child?.kill();if(appTray){appTray.destroy();appTray=null;}});
+  app.on('before-quit',() => {stopping=true;engine.dispose();activeRequest?.abort();child?.kill();if(appTray){appTray.destroy();appTray=null;}});
 }

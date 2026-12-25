@@ -19,12 +19,13 @@
     "test:cloud": "node --experimental-test-module-mocks --test cloud/history/index.test.mjs",
     "test:e2e": "playwright test",
     "bundle:backend": "node scripts/bundle-backend.mjs",
-    "package": "npm run setup:runtime && npm run build && npm run bundle:backend && npm run stage:app && electron-builder --publish never",
-    "package:dir": "npm run setup:runtime && npm run build && npm run bundle:backend && npm run stage:app && electron-builder --dir --publish never",
+    "package": "npm run setup:runtime && npm run build && npm run bundle:backend && npm run stage:app && npm run stage:engine && electron-builder --publish never",
+    "package:dir": "npm run setup:runtime && npm run build && npm run bundle:backend && npm run stage:app && npm run stage:engine && electron-builder --dir --publish never",
     "smoke:backend": "node scripts/smoke-backend.mjs",
     "icons": "node scripts/generate-icons.mjs",
     "setup:runtime": "node scripts/setup-runtime.mjs",
     "stage:app": "node scripts/stage-app.mjs",
+    "stage:engine": "node scripts/stage-engine.mjs",
     "release:preflight": "node scripts/release-gate.mjs --preflight",
     "release:verify": "node scripts/release-gate.mjs --artifacts",
     "release:readiness": "node scripts/release-gate.mjs --readiness"
@@ -72,7 +73,7 @@
     ],
     "extraResources": [
       {
-        "from": "backend-dist/chemez-backend",
+        "from": "build/engine",
         "to": "backend"
       },
       {

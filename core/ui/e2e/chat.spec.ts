@@ -828,3 +828,111 @@ test('deleting the account needs DELETE typed, and a failure is shown instead of
   await expect(dialog).toContainText('Your account was not deleted');
   expect(await page.evaluate(()=>(window as unknown as {deletes:string[]}).deletes)).toEqual(['DELETE']);
 });
+
+type EngineMock={push:(state:unknown)=>void;retries:number;reads:number;chemez:Record<string,unknown>};
+// A bridge whose backend refuses requests until the engine is ready, as during the first-launch download.
+async function mockEngine(page:import('@playwright/test').Page,first:unknown){
+  await mockDesktop(page);
+  await page.addInitScript(first=>{
+    const w=window as unknown as EngineMock;let state=first as {state:string},send:(value:unknown)=>void=()=>{};
+    w.retries=0;w.reads=0;w.push=next=>{state=next as typeof state;send(next);};
+    const request=w.chemez.request as (command:string,payload:unknown)=>Promise<unknown>;
+    w.chemez.request=async(command:string,payload:unknown)=>{
+      if(state.state!=='ready')throw new Error('The chemistry engine is not ready.');
+      if(command==='listConversations'){w.reads++;return [{id:'e1',title:'Saved before setup',pinned:false,archived:false,updated:'2026-10-25T00:00:00Z'}];}
+      return request(command,payload);
+    };
+    w.chemez.engine=async()=>state;
+    w.chemez.onEngine=(callback:(value:unknown)=>void)=>{send=callback;return()=>{send=()=>{};};};
+    w.chemez.engineRetry=async()=>{w.retries++;w.push({state:'downloading',percent:0,received:0,total:47200000});};
+  },first);
+}
+const pushEngine=(page:import('@playwright/test').Page,state:unknown)=>page.evaluate(value=>(window as unknown as EngineMock).push(value),state);
+const engineDialog=(page:import('@playwright/test').Page)=>page.getByRole('dialog',{name:'Setting up ChemEZ',exact:true});
+
+test('engine setup shows progress, ignores Escape, then loads the saved data',async({page})=>{
+  await mockEngine(page,{state:'downloading',percent:0,received:0,total:47200000});await page.goto('/');
+  const dialog=engineDialog(page),bar=dialog.getByRole('progressbar',{name:'Chemistry engine setup'}),status=dialog.getByRole('status');
+  await expect(dialog).toContainText('about 47 MB');await expect(dialog).toContainText('happens once');
+  await pushEngine(page,{state:'downloading',percent:42,received:19800000,total:47200000});
+  await expect(bar).toHaveAttribute('value','42');await expect(dialog).toContainText('20 of 47 MB · 42%');
+  await expect(status).toHaveText('Downloading…');
+  await page.screenshot({path:'test-results/engine-setup.png'});
+  for(let i=0;i<3;i++)await page.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(dialog).toBeVisible();await expect(page.getByRole('dialog',{name:/Search/})).toHaveCount(0);
+  await expect(page.getByText('Saved before setup')).toHaveCount(0);
+  await pushEngine(page,{state:'checking'});await expect(status).toHaveText('Checking the download…');
+  await expect(bar).not.toHaveAttribute('value');
+  await pushEngine(page,{state:'unpacking'});await expect(status).toHaveText('Unpacking…');
+  await pushEngine(page,{state:'ready'});await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Saved before setup')).toBeVisible();
+  await expect(page.getByText('The chemistry engine is not ready.')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Model settings',exact:true})).toContainText('test-model');
+});
+
+test('engine setup error focuses Try again and retries',async({page})=>{
+  await mockEngine(page,{state:'downloading',percent:10});await page.goto('/');
+  const dialog=engineDialog(page);await expect(dialog).toContainText('10%');
+  await pushEngine(page,{state:'error',message:'No internet connection.'});
+  const again=dialog.getByRole('button',{name:'Try again'});
+  await expect(again).toBeFocused();await expect(dialog.getByRole('status')).toHaveText('No internet connection.');
+  await expect(dialog.getByRole('progressbar')).toHaveCount(0);
+  await dialog.screenshot({path:'test-results/engine-setup-error.png'});
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('progressbar')).toBeVisible();await expect(again).toHaveCount(0);
+  expect(await page.evaluate(()=>(window as unknown as EngineMock).retries)).toBe(1);
+  // A retry that itself fails must offer the button again.
+  await page.evaluate(()=>{(window as unknown as EngineMock).chemez.engineRetry=async()=>{throw new Error('ipc');};});
+  await pushEngine(page,{state:'error',message:'Stopped.'});await again.click();
+  await expect(again).toBeFocused();await expect(dialog.getByRole('status')).toContainText('did not finish');
+});
+
+for(const order of ['before','after'] as const)test(`engine setup stays above sign-in that opens ${order} it`,async({page})=>{
+  await mockEngine(page,{state:'downloading',percent:5});
+  await page.addInitScript(order=>{
+    const w=window as unknown as EngineMock&{late:()=>void};const engine=w.chemez.engine as ()=>Promise<unknown>;
+    const gate=new Promise<void>(resolve=>{w.late=resolve;});
+    w.chemez.account=async()=>{if(order==='after')await gate;return {method:null,google_ready:true,offline:true};};
+    if(order==='before')w.chemez.engine=async()=>{await gate;return engine();};
+  },order);
+  await page.goto('/');
+  const setup=engineDialog(page),signIn=page.locator('dialog.sign-in-dialog');
+  await expect(order==='after'?setup:signIn).toBeVisible();
+  if(order==='before')await signIn.getByLabel('Email address').fill('student@example.com');
+  await page.evaluate(()=>(window as unknown as {late:()=>void}).late());
+  await expect(signIn).toBeVisible();await expect(setup).toBeVisible();
+  const topmost=()=>page.evaluate(()=>document.elementFromPoint(innerWidth/2,innerHeight/2)?.closest('dialog')?.getAttribute('aria-label'));
+  await expect.poll(topmost).toBe('Setting up ChemEZ');
+  await page.keyboard.press('Escape');await page.keyboard.press('Escape');
+  expect(await topmost()).toBe('Setting up ChemEZ');
+  await pushEngine(page,{state:'error',message:'Stopped.'});await expect(setup.getByRole('button',{name:'Try again'})).toBeFocused();
+  await pushEngine(page,{state:'ready'});await expect(setup).toHaveCount(0);
+  await expect(signIn).toBeVisible();await expect(signIn).toContainText('needs internet to sign in');
+  await expect.poll(()=>signIn.evaluate(element=>element.contains(document.activeElement)&&element!==document.activeElement)).toBe(true);
+  if(order==='before'){await expect(signIn.getByLabel('Email address')).toHaveValue('student@example.com');await expect(signIn.getByLabel('Email address')).toBeFocused();}
+});
+
+test('engine setup never appears when the engine is already ready',async({page})=>{
+  await mockEngine(page,{state:'ready'});
+  await page.addInitScript(()=>{const w=window as unknown as {seen:boolean};w.seen=false;new MutationObserver(()=>{if(document.querySelector('.engine-dialog'))w.seen=true;}).observe(document,{subtree:true,childList:true});});
+  await page.goto('/');await expect(page.getByText('Saved before setup')).toBeVisible();
+  expect(await page.evaluate(()=>(window as unknown as {seen:boolean}).seen)).toBe(false);
+  expect(await page.evaluate(()=>(window as unknown as EngineMock).reads)).toBe(1);
+});
+
+test('a late first engine reply does not undo a newer event',async({page})=>{
+  await mockEngine(page,{state:'downloading',percent:5});
+  await page.addInitScript(()=>{const w=window as unknown as EngineMock&{late:()=>void};const gate=new Promise<void>(resolve=>{w.late=resolve;});w.chemez.engine=async()=>{await gate;return {state:'downloading',percent:5};};});
+  await page.goto('/');await expect(page.getByRole('textbox',{name:'Chemistry question'})).toBeVisible();
+  await pushEngine(page,{state:'ready'});await page.evaluate(()=>(window as unknown as {late:()=>void}).late());
+  await expect(page.getByText('Saved before setup')).toBeVisible();await expect(engineDialog(page)).toHaveCount(0);
+});
+
+test('the window can be minimized or closed while the engine downloads',async({page})=>{
+  await mockEngine(page,{state:'downloading',percent:5});
+  await page.addInitScript(()=>{const w=window as unknown as {actions:string[]};w.actions=[];window.chemez.windowAction=async action=>{if(action!=='repaint')w.actions.push(action);return true;};});
+  await page.goto('/');const setup=engineDialog(page);
+  await setup.getByRole('button',{name:'Minimize'}).click();await setup.getByRole('button',{name:'Close ChemEZ'}).click();
+  expect(await page.evaluate(()=>(window as unknown as {actions:string[]}).actions)).toEqual(['minimize','close']);
+});

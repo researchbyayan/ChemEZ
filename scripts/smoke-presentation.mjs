@@ -4,6 +4,7 @@ import {mkdtemp,rm,mkdir,readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import os from 'node:os';import path from 'node:path';
 import {root,python} from './python-path.mjs';
+import {launchTimeout,waitForEngine} from './engine-mode.mjs';
 process.env.CHEMEZ_TEST_SKIP_PUBLIK='1'; // throwaway test profiles skip Sign in with publik
 const profile=await mkdtemp(path.join(os.tmpdir(),'ChemEZ structure preview '));
 const examples=JSON.parse(await readFile(path.join(root,'tmp/chemistry-fixes/examples.json'),'utf8'));
@@ -11,9 +12,10 @@ const server=createServer((request,response)=>{let body='';request.on('data',c=>
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const endpoint=`http://127.0.0.1:${server.address().port}/v1`;
 const executable=process.env.CHEMEZ_ELECTRON_EXE;
-const app=await electron.launch({...(executable?{executablePath:executable,args:[]}:{args:[path.join(root,'desktop/main.cjs')]}),env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:60000});
+const app=await electron.launch({...(executable?{executablePath:executable,args:[]}:{args:[path.join(root,'desktop/main.cjs')]}),env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:launchTimeout(process.env.CHEMEZ_ELECTRON_EXE)});
 try{
- const page=await app.firstWindow();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const page=await app.firstWindow({timeout:launchTimeout(process.env.CHEMEZ_ELECTRON_EXE)});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await waitForEngine(page,process.env.CHEMEZ_ELECTRON_EXE);
  await page.evaluate(()=>localStorage.setItem('chemez-level','undergraduate'));
  await page.evaluate(config=>window.chemez.request('saveConfig',config),{provider:'compatible',model:'presentation-test',endpoint,auth_mode:'none'});await page.reload();
  await expect(page.getByRole('textbox',{name:'Chemistry question'})).toBeVisible({timeout:60000});
