@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useRef, useState, type KeyboardEvent} from 'react';
+import {lazy, Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent} from 'react';
 import {Dialog} from './Dialog';
 import {RenderBoundary} from './RenderBoundary';
 import type {Level} from './levels';
@@ -8,6 +8,8 @@ import {GuideMePanel} from './TutorBar';
 import type {QuizSource} from './mastery';
 import './study.css';
 
+const NamingQuiz = lazy(() => import('./NamingQuiz'));
+export type StudySection = ReviewSection | 'naming';
 export type StudyTab = 'practice' | 'guide' | 'progress';
 
 export interface StudyWindowProps {
@@ -15,7 +17,7 @@ export interface StudyWindowProps {
   onTab(tab: StudyTab): void;
   mode: ReviewMode;
   topic: string;
-  section: ReviewSection;
+  section: StudySection;
   /** Changes whenever the window is opened afresh. */
   launchKey: number;
   conversationId: string | null;
@@ -28,7 +30,7 @@ export interface StudyWindowProps {
 }
 
 const TABS = [['practice', 'Practice'], ['guide', 'Guide Me'], ['progress', 'Progress']] as const;
-const SECTIONS = [['flashcards', 'Flashcards'], ['quizzes', 'Quizzes']] as const;
+const SECTIONS = [['flashcards', 'Flashcards'], ['quizzes', 'Quizzes'], ['naming', 'IUPAC Quiz']] as const;
 
 const toLevel = (level: string): Level => (level === 'school' || level === 'graduate' ? level : 'undergraduate');
 
@@ -42,7 +44,8 @@ export function tabForKey(key: string, index: number, count: number): number | n
 }
 
 /** Where Practice opens for a topic picked in Progress. */
-export function practiceTarget(source: QuizSource | undefined, topic: string, connected: boolean): {section: ReviewSection; mode: ReviewMode} {
+export function practiceTarget(source: QuizSource | undefined, topic: string, connected: boolean): {section: StudySection; mode: ReviewMode} {
+  if (topic.startsWith('IUPAC naming')) return {section: 'naming', mode: 'review'};
   if (source !== 'quiz') return {section: 'flashcards', mode: 'review'};
   // Writing a new quiz needs an AI service; saved quizzes do not.
   return {section: 'quizzes', mode: topic && connected ? 'generate' : 'review'};
@@ -56,6 +59,7 @@ function Tabs<T extends string>({items, value, label, prefix, className, onSelec
   className: string;
   onSelect: (value: T) => void;
 }) {
+  const icons: Record<string, string> = {practice: 'fa-layer-group', guide: 'fa-compass', progress: 'fa-chart-line'};
   const row = useRef<HTMLDivElement>(null);
   const onKeyDown = (event: KeyboardEvent) => {
     const next = tabForKey(event.key, items.findIndex(([id]) => id === value), items.length);
@@ -77,6 +81,7 @@ function Tabs<T extends string>({items, value, label, prefix, className, onSelec
           tabIndex={value === id ? 0 : -1}
           onClick={() => onSelect(id)}
         >
+          {prefix === 'study' && <i aria-hidden="true" className={`fas ${icons[id]}`} />}
           {text}
         </button>
       ))}
@@ -85,7 +90,14 @@ function Tabs<T extends string>({items, value, label, prefix, className, onSelec
 }
 
 function StudyContent({tab, onTab, mode: openMode, topic: openTopic, section: openSection, conversationId, connected, busy, level, onConnect}: StudyWindowProps) {
-  const [practice, setPractice] = useState({section: openSection, mode: openMode, topic: openTopic, key: 0});
+  const [practice, setPractice] = useState({
+    section: openSection === 'naming' ? null : openSection, mode: openMode,
+    topic: openSection === 'naming' ? '' : openTopic, key: 0,
+  });
+  const [naming, setNaming] = useState(openSection === 'naming');
+  const [namingTopic, setNamingTopic] = useState(openSection === 'naming' ? openTopic : undefined);
+  const [namingKey, setNamingKey] = useState(0);
+  const current = naming ? 'naming' : practice.section ?? 'flashcards';
   const [guide, setGuide] = useState({question: tab === 'guide' ? openTopic : '', key: 0});
   const [revision, setRevision] = useState(0);
   const resultsChanged = useCallback(() => setRevision((value) => value + 1), []);
@@ -114,27 +126,41 @@ function StudyContent({tab, onTab, mode: openMode, topic: openTopic, section: op
                   <>
                     <Tabs
                       items={SECTIONS}
-                      value={practice.section}
+                      value={current}
                       label="Practice with"
                       prefix="practice"
                       className="study-subtabs"
-                      onSelect={(section) => setPractice((state) => ({...state, section}))}
+                      onSelect={(section) => {
+                        setNaming(section === 'naming');
+                        if (section === 'naming') setNamingTopic(namingTopic ?? '');
+                        else setPractice((state) => ({...state, section}));
+                      }}
                     />
-                    <div id="practice-panel" role="tabpanel" aria-labelledby={`practice-tab-${practice.section}`}>
-                      <ReviewScreen
-                        key={practice.key}
-                        active={tab === 'practice'}
-                        section={practice.section}
-                        mode={practice.mode}
-                        onMode={(mode) => setPractice((state) => ({...state, mode}))}
-                        initialTopic={practice.topic}
-                        conversationId={conversationId}
-                        connected={connected}
-                        chatBusy={busy}
-                        level={toLevel(level)}
-                        onConnect={onConnect}
-                        onResultsChanged={resultsChanged}
-                      />
+                    <div id="practice-panel" role="tabpanel" aria-labelledby={`practice-tab-${current}`}>
+                      {namingTopic !== undefined && (
+                        <div hidden={!naming}>
+                          <Suspense fallback={<p role="status">Loading quiz…</p>}>
+                            <NamingQuiz key={namingKey} active={tab === 'practice' && naming}
+                              initialTopic={namingTopic} onResultsChanged={resultsChanged} />
+                          </Suspense>
+                        </div>
+                      )}
+                      {practice.section && <div hidden={naming}>
+                        <ReviewScreen
+                          key={practice.key}
+                          active={tab === 'practice' && !naming}
+                          section={practice.section}
+                          mode={practice.mode}
+                          onMode={(mode) => setPractice((state) => ({...state, mode}))}
+                          initialTopic={practice.topic}
+                          conversationId={conversationId}
+                          connected={connected}
+                          chatBusy={busy}
+                          level={toLevel(level)}
+                          onConnect={onConnect}
+                          onResultsChanged={resultsChanged}
+                        />
+                      </div>}
                     </div>
                   </>
                 )}
@@ -153,12 +179,19 @@ function StudyContent({tab, onTab, mode: openMode, topic: openTopic, section: op
                   <ProgressPage
                     revision={revision}
                     onPracticeTopic={(topic, source) => {
-                      if (source === 'guide_me') {
+                      if (source === 'guide_me' && !topic.startsWith('IUPAC naming')) {
                         setGuide((state) => ({question: topic, key: state.key + 1}));
                         onTab('guide');
                         return;
                       }
-                      setPractice((state) => ({...practiceTarget(source, topic, connected), topic, key: state.key + 1}));
+                      const {section, mode} = practiceTarget(source, topic, connected);
+                      setNaming(section === 'naming');
+                      if (section === 'naming') {
+                        // Practise the chosen topic, not a quiz left open from before.
+                        setNamingTopic(topic);
+                        setNamingKey((key) => key + 1);
+                      }
+                      else setPractice((state) => ({section, mode, topic, key: state.key + 1}));
                       onTab('practice');
                     }}
                   />

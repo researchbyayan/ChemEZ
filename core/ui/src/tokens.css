@@ -1,0 +1,24 @@
+@font-face{font-family:Inter;src:url("./fonts/Inter-Variable.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
+:root{
+  --font:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  font-family:var(--font);
+  font-synthesis:style;
+  --fs-small:11.5px; --fs-label:12.5px; --fs-body:13.5px;
+  --fs-read:15px; --fs-title:18px; --fs-score:36px;
+  --field:#0c100e; --window:#101813; --surface:#ffffff05; --surface-2:#ffffff0b;
+  --line:#ffffff1c; --line-accent:#9aefae2e;
+  --text:#eef4f0; --text-2:#a3b3a9; --muted:var(--text-2);
+  --accent:#9aefae; --accent-fill:#1f7f49; --accent-soft:#9aefae24;
+  --btn-top:#20834b; --btn-bottom:#1a6b3d;
+  --good:#7ee2b0; --partial:#f5d08f; --bad:#ffb0a9; --info:#9fdcf2;
+  --space-1:4px; --space-2:8px; --space-3:12px;
+  --space-4:16px; --space-5:24px; --space-6:36px;
+  --radius-control:8px; --radius-button:10px; --radius-row:12px;
+  --radius-card:16px; --radius-window:20px; --radius-pill:999px;
+  --glass-float:#0f1a14f0; --glass-edge:inset 0 1px 0 #ffffff1f;
+  --glass-shell-filter:blur(var(--glass-blur,20px)) saturate(1.25);
+  --glass-float-filter:blur(16px) saturate(1.2);
+  --scrim:#000000aa;
+}
+/* The app's own glass switch decides, also when the computer asks for less transparency. */
+:root[data-glass=off]{--glass-float:var(--window);--glass-float-filter:none;--glass-shell-filter:none}

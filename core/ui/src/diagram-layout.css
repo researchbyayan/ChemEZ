@@ -40,7 +40,7 @@
 .diagram { position:relative; }
 :root .app-shell button.scheme-menu-trigger { position:absolute; top:0; right:0; width:28px; height:28px; padding:0!important; background:transparent!important; border:0!important; box-shadow:none!important; opacity:.5; }
 .scheme-menu-trigger:hover,.scheme-menu-trigger:focus-visible { opacity:1!important; }
-.structure-popover { position:fixed; z-index:10000; box-sizing:border-box; width:220px; padding:10px 12px 8px; display:flex; flex-direction:column; gap:3px; border:1px solid #ffffff20; border-radius:12px; background:rgba(15,26,20,.94); backdrop-filter:blur(18px); box-shadow:0 10px 26px #0007; color:#e3eee7; font:12px/1.35 system-ui,sans-serif; opacity:.25; transition:opacity 160ms ease-out; animation:structure-menu-in 140ms ease-out; }
+.structure-popover { position:fixed; z-index:10000; box-sizing:border-box; width:220px; padding:10px 12px 8px; display:flex; flex-direction:column; gap:3px; border:1px solid #ffffff20; border-radius:12px; background:rgba(15,26,20,.94);  box-shadow:0 10px 26px #0007; color:#e3eee7; font:12px/1.35 var(--font); opacity:.25; transition:opacity 160ms ease-out; animation:structure-menu-in 140ms ease-out; }
 .structure-popover:hover,.structure-popover:focus-within { opacity:1; }
 @media(hover:none) { .structure-popover { opacity:1; } }
 .structure-popover strong { font-size:12px; font-weight:500; line-height:1.4; overflow-wrap:anywhere; margin-bottom:5px; }
@@ -158,7 +158,7 @@
 
 .structure-2d-stage{position:relative;margin-bottom:12px}
 .structure-2d-viewport{padding:12px 12px 44px;background:transparent;align-items:safe center}
-.structure-zoom-tools{position:absolute;right:10px;bottom:10px;display:flex;align-items:center;gap:3px;padding:3px;border:1px solid #ffffff15;border-radius:10px;background:#102018c9;backdrop-filter:blur(10px)}
+.structure-zoom-tools{position:absolute;right:10px;bottom:10px;display:flex;align-items:center;gap:3px;padding:3px;border:1px solid #ffffff15;border-radius:10px;background:#102018c9;}
 :root .app-shell .structure-zoom-tools button,.structure-zoom-tools button{min-width:28px;min-height:28px;padding:2px 7px!important;border:0!important;background:transparent!important;box-shadow:none!important;font-size:16px;border-radius:6px}
 .structure-zoom-tools output{min-width:42px;text-align:center;font-size:11px;color:#b7cbbf;font-variant-numeric:tabular-nums}
 :root .app-shell .structure-zoom-tools .zoom-fit,.structure-zoom-tools .zoom-fit{font-size:11px;border-left:1px solid #ffffff12!important;border-radius:0 5px 5px 0;margin-left:2px;padding:3px 9px!important}
@@ -218,7 +218,7 @@ svg.resonance-arrow { width:52px; height:14px; flex:0 0 52px; padding:0; margin:
 
 /* ===== Reaction and mechanism cards, refined =====
    Serif italics for named reactions and conditions (as in textbooks); upright sans for reagents and labels. */
-:root{--chem-serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+:root{--chem-serif:var(--font)}
 
 /* Reaction scheme card */
 :root .app-shell .reaction-card{padding:16px 20px 18px;border-radius:16px;border:1px solid #ffffff12;background:linear-gradient(180deg,#ffffff07,#ffffff03)}
@@ -230,7 +230,7 @@ svg.resonance-arrow { width:52px; height:14px; flex:0 0 52px; padding:0; margin:
 :root .app-shell .reaction-layout,:root .app-shell .reaction-side{align-items:flex-end}
 :root .app-shell .reaction-term{display:flex;align-items:flex-end}
 :root .app-shell .reaction-participant{display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
-:root .app-shell .reaction-plus{align-self:center;margin-bottom:34px;color:#8fa79a;font-weight:300;font-size:18px}
+:root .app-shell .reaction-plus{align-self:center;margin-bottom:34px;color:#8fa79a;font-weight:400;font-size:18px}
 :root .app-shell .reaction-arrow{align-self:center;margin-bottom:30px;gap:4px}
 :root .app-shell .reaction-arrow svg{color:#cfe3d6;width:116px}
 :root .app-shell .reaction-reagents{font-size:12.5px;font-weight:500;color:#dfeee5;font-style:normal}
@@ -256,21 +256,20 @@ svg.resonance-arrow { width:52px; height:14px; flex:0 0 52px; padding:0; margin:
 :root .app-shell .reaction-card figcaption .eyebrow{display:inline-block!important;position:static!important;width:auto!important;margin:0!important;transform:none!important}
 :root .app-shell .reaction-card figcaption strong{display:inline-block;width:auto;margin:0!important}
 :root .app-shell .reaction-card figcaption .card-tools{position:static!important;margin-left:auto!important;display:inline-flex;gap:6px}
-.mechanism h3 .mechanism-family{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif!important;font-style:normal!important;font-weight:600}
+.mechanism h3 .mechanism-family{font-family:var(--font)!important;font-style:normal!important;font-weight:600}
 /* Step header: the stage label, with its bond changes as chips right beneath it. */
 :root .app-shell .mechanism-step-header .bond-change-list{display:flex;flex-wrap:wrap;margin:6px 0 0}
 :root .app-shell .mechanism-steps::before{left:27px}
 :root .app-shell .mechanism-step .step-number{left:16px}
 :root .app-shell .mechanism-step{padding-left:52px}
 
-/* Academic type: Segoe UI Light where installed (Windows), Lexend (bundled) elsewhere.
-   Conditions stay oblique, as in printed schemes; no decorative serif. */
-:root{--chem-sans:"Segoe UI Light","Segoe UI",Lexend,-apple-system,system-ui,sans-serif}
-:root .app-shell .reaction-card figcaption strong,.mechanism h3 .mechanism-title{font-family:var(--chem-sans)!important;font-style:normal!important;font-weight:300!important;font-size:16.5px;letter-spacing:.005em}
+
+:root{--chem-sans:var(--font)}
+:root .app-shell .reaction-card figcaption strong,.mechanism h3 .mechanism-title{font-family:var(--chem-sans)!important;font-style:normal!important;font-weight:400!important;font-size:var(--fs-read);letter-spacing:.005em}
 :root .app-shell .reaction-card,:root .app-shell .mechanism-step,.mechanism h3 .mechanism-family{font-family:var(--chem-sans)!important}
-:root .app-shell .reaction-conditions,:root .app-shell .derived-note,:root .app-shell .mechanism-note{font-family:var(--chem-sans)!important;font-style:italic;font-weight:300}
+:root .app-shell .reaction-conditions,:root .app-shell .derived-note,:root .app-shell .mechanism-note{font-family:var(--chem-sans)!important;font-style:italic;font-weight:400}
 :root .app-shell .reaction-reagents{font-weight:400}
-:root .app-shell .step-label{font-weight:300}
+:root .app-shell .step-label{font-weight:400}
 :root .app-shell .step-label strong{font-weight:500}
 .mechanism h3 .mechanism-family{font-weight:500!important;letter-spacing:.03em}
 /* No timeline line: numbered cards read as an ordered sequence on their own. */
@@ -284,7 +283,7 @@ svg.resonance-arrow { width:52px; height:14px; flex:0 0 52px; padding:0; margin:
 :root .app-shell .reaction-card figcaption{padding-left:84px!important;padding-right:84px!important}
 :root .app-shell .reaction-card figcaption strong{max-width:100%;line-height:1.35;overflow-wrap:anywhere}
 .chem-italic{font-style:italic}
-/* Lexend has no italic face and the app disables synthetic styles; allow a slanted face for these. */
+
 .chem-italic,:root .app-shell .reaction-conditions,:root .app-shell .derived-note,:root .app-shell .mechanism-note{font-synthesis:style}
 :root .app-shell .reaction-card figcaption{padding-left:96px!important;padding-right:96px!important}
 :root .app-shell .reaction-card figcaption strong{white-space:normal!important;text-overflow:clip!important;overflow:visible!important}
@@ -308,3 +307,5 @@ svg.resonance-arrow { width:52px; height:14px; flex:0 0 52px; padding:0; margin:
 .spectrum-figure .ir-label{font-size:9px;opacity:.7;font-variant-numeric:tabular-nums}
 .spectrum-figure .ir-leader{stroke:currentColor;stroke-width:.5;opacity:.35}
 .spectrum-figure .ir-peak-label{font-size:8.5px;opacity:.85;font-variant-numeric:tabular-nums;fill:currentColor}
+
+.mechanism h3 .mechanism-title,.mechanism h3 .mechanism-family{min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal;flex-wrap:wrap}

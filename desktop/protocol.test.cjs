@@ -42,6 +42,10 @@ test('study commands resolve to fixed routes',()=>{
     ['generateQuiz',{conversation_id:id,count:4,question_types:'mixed'},'POST','/study/quizzes/generate'],
     ['gradeQuizQuestion',{id,question_id:'q1',selected_index:0},'POST',`/study/quizzes/${id}/grade-question`],
     ['completeQuiz',{id,results:[{question_id:'q1',correct:true}]},'POST',`/study/quizzes/${id}/complete`],
+    ['listNaming',undefined,'GET','/study/naming'],
+    ['startNaming',{group:'alkanes',count:5,style:'choose'},'POST','/study/naming/start'],
+    ['answerNaming',{id,question_id:'q1',selected_index:2},'POST',`/study/naming/${id}/answer`],
+    ['completeNaming',{id},'POST',`/study/naming/${id}/complete`],
     ['deleteQuiz',{id},'DELETE','/study/quizzes/'+id],
     ['getMastery',undefined,'GET','/mastery'],
     ['getMastery',{source:'guide_me',limit:10},'GET','/mastery?source=guide_me&limit=10'],
@@ -58,6 +62,7 @@ test('study commands refuse bad IDs, oversized text and unknown values',()=>{
     ['generateFlashcards',{}],['generateFlashcards',undefined],['generateFlashcards',{topic:'a',count:21}],['generateQuiz',{topic:'a',count:16}],['generateQuiz',{topic:'a',question_types:'essay'}],
     ['reviewFlashcard',{id,rating:'perfect',fsrs:{}}],['deleteFlashcard','../../credentials'],['deleteQuiz',undefined],
     ['gradeQuizQuestion',{id,question_id:'q1',answer:'x'.repeat(4001)}],['gradeQuizQuestion',{id,question_id:'q1',selected_index:'0'}],['completeQuiz',{id,results:[]}],
+    ['startNaming',{group:'alkanes',count:7,style:'choose'}],['startNaming',{group:'alkanes',count:5,style:'draw'}],['answerNaming',{id:'../x',question_id:'q1'}],['answerNaming',{id,question_id:'q1',answer:'x'.repeat(201)}],['completeNaming',{}],
     ['getMastery',{source:'diagram_quiz'}],['getMastery',{limit:101}],['clearMastery',{topic:'x'.repeat(201)}],
     ['recordQuizResult',{topic:'a',source:'quiz',correct:1,total:1}],
   ];
@@ -67,6 +72,7 @@ test('study request bodies carry only their own fields',()=>{
   assert.deepEqual(studyBody('tutorReply',{id,text:'Resonance',extra:1}),{text:'Resonance'});
   assert.deepEqual(studyBody('gradeQuizQuestion',{id,question_id:'q1',selected_index:0}),{question_id:'q1',selected_index:0});
   assert.deepEqual(studyBody('generateQuiz',{topic:'Moles',count:3,api_key:'x'}),{topic:'Moles',count:3});
+  assert.deepEqual(studyBody('answerNaming',{id,question_id:'q1',answer:'butane',smiles:'CCCC'}),{question_id:'q1',answer:'butane'});
   for(const command of ['listQuizzes','getMastery','deleteQuiz','clearMastery','getConfig','toString'])assert.equal(studyBody(command,{id}),undefined);
 });
 test('nobody signed in: study lists are empty and changes are refused',()=>{

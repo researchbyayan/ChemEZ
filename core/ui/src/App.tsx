@@ -43,7 +43,7 @@ const historyGroup=(chat:Conversation)=>chat.archived?'Archived':chat.pinned?'Pi
 const SLASH_COMMANDS:[string,string][]=[['/versus','Compare two compounds or reactions side by side'],['/stepbystep','Numbered steps, one drawing or equation each'],['/synthesis','Route from a starting material to a target'],['/practice','One exam-style question, answer hidden'],['/nomenclature','Name ↔ structure with the naming rules'],['/lab','Procedure, workup and hazards'],['/calc','Worked calculation with units checked'],['/spectra','Predicted IR, NMR and mass spectra']];
 
 type StudyTab='practice'|'guide'|'progress';
-type Study={open:boolean;tab:StudyTab;mode:'review'|'generate';topic:string;section:'flashcards'|'quizzes';launchKey:number};
+type Study={open:boolean;tab:StudyTab;mode:'review'|'generate';topic:string;section:'flashcards'|'quizzes'|'naming';launchKey:number};
 const STARTING_CONFIG:ConfigState={config:null,has_key:false,warning:''};
 
 export default function App(){

@@ -271,9 +271,20 @@
       "url": "https://github.com/google/fonts/tree/main/ofl/lexend",
       "group": "software",
       "license": "OFL-1.1",
-      "note": "Bundled variable typeface for the application interface.",
+      "note": "Bundled variable typeface for the ChemEZ name.",
       "licenseFiles": [
         "licenses/lexend-OFL.txt"
+      ]
+    },
+    {
+      "id": "inter",
+      "name": "Inter",
+      "url": "https://github.com/rsms/inter",
+      "group": "software",
+      "license": "OFL-1.1",
+      "note": "Bundled variable typeface for the application interface.",
+      "licenseFiles": [
+        "licenses/inter-OFL.txt"
       ]
     }
   ]

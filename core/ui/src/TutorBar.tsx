@@ -249,7 +249,7 @@ export function GuideMePanel({
           />
           <div className="tutor-start-footer">
             <span role="status">{pending === 'start' ? 'Planning the steps…' : ''}</span>
-            <button type="submit" className="study-primary" disabled={busy || !connected || !question.trim()}>
+            <button type="submit" className={connected ? "study-primary" : "study-ghost"} disabled={busy || !connected || !question.trim()}>
               {pending === 'start' && <i className="fas fa-spinner fa-spin" aria-hidden="true" />}
               Start
             </button>
@@ -347,7 +347,7 @@ export function GuideMePanel({
             aria-label="Your answer for this step"
             value={reply}
             onChange={(event) => setReply(event.target.value)}
-            placeholder="Type your answer for this step"
+            placeholder="For example, pH = 3"
             maxLength={4000}
             readOnly={busy}
           />

@@ -1,0 +1,26 @@
+.naming.study-review{gap:8px;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.naming strong{font-weight:600}
+.naming [role=alert]{color:var(--bad)}
+.naming-setup,.naming-picture,.naming-miss{background:var(--surface);border:1px solid var(--line);border-radius:16px}
+.naming-setup{display:grid;gap:24px;padding:24px}
+.naming fieldset,.naming form{display:flex;flex-wrap:wrap;align-items:end;gap:8px;min-width:0;margin:0;padding:0;border:0}
+.naming legend,.naming label{padding:0;font-size:var(--fs-label);color:var(--text-2)}
+.naming legend{margin-bottom:8px}
+.naming label{flex:1 1 220px;min-width:0}
+.naming input{display:block;width:100%;height:34px;margin-top:4px;padding:0 12px;background:var(--surface);color:var(--text);font-size:var(--fs-body);border:1px solid var(--line);border-radius:10px}
+.naming input:focus{border-color:var(--accent)}
+.naming .study-pill span{color:var(--accent);font-size:var(--fs-small)}
+.naming-picture{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:160px auto;place-items:center;margin:0;padding:8px;color:var(--text-2)}
+.naming-picture img{display:block;max-width:100%;max-height:100%;object-fit:contain;filter:invert(1) hue-rotate(180deg)}
+:root .app-shell .study-window .naming .study-option{display:flex;align-items:center;min-height:40px;padding:4px 12px!important;white-space:normal}
+.naming .study-option-note{margin-left:auto}
+.naming .correct .study-option-note,.naming .correct strong:first-child{color:var(--good)}
+.naming .wrong .study-option-note,.naming .wrong strong:first-child{color:var(--bad)}
+.naming [role=status]:empty{display:none}
+.naming .study-feedback{gap:4px;padding:8px 12px;line-height:1.4}
+:root .app-shell .study-window .naming [tabindex="-1"][role=status]:focus{outline:none!important}
+.naming-miss{display:grid;grid-template-columns:32% minmax(0,1fr);align-items:center;gap:16px;padding:12px}
+.naming-miss figure{grid-template-rows:auto auto;border:none;background:none;padding:0}
+.naming-miss img{max-height:100px}
+.naming .study-actions button{scroll-margin:16px}
+.naming{padding-bottom:4px}

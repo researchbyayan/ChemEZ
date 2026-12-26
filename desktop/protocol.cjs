@@ -14,7 +14,7 @@ const routes = Object.freeze({
   listConversations: ['GET','/conversations'],
   listDiagrams: ['GET','/diagrams'], structure3d: ['POST','/structure/3d'], analyseStructure: ['POST','/structure/analysis'],
   getConversation: ['GET','/conversations/'], deleteConversation: ['DELETE','/conversations/'],
-  listQuizzes: ['GET','/study/quizzes']
+  listQuizzes: ['GET','/study/quizzes'], listNaming: ['GET','/study/naming']
 });
 const isId = value => typeof value === 'string' && UUID.test(value);
 const isText = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
@@ -82,6 +82,17 @@ function studyRoute(command, payload) {
     case 'completeQuiz':
       need(payload && isId(payload.id) && Array.isArray(payload.results) && payload.results.length >= 1 && payload.results.length <= 50, 'Invalid quiz results.');
       return ['POST', `/study/quizzes/${payload.id}/complete`];
+    case 'startNaming':
+      need(payload && isText(payload.group, 40) && [5, 10, 15].includes(payload.count) && ['choose', 'type'].includes(payload.style), 'Invalid IUPAC quiz.');
+      return ['POST', '/study/naming/start'];
+    case 'answerNaming':
+      need(payload && isId(payload.id) && isText(payload.question_id, 40), 'Invalid quiz question.');
+      need(payload.selected_index == null || Number.isInteger(payload.selected_index), 'Invalid option.');
+      need(payload.answer == null || (typeof payload.answer === 'string' && payload.answer.length <= 200), 'Use a name of 200 characters or fewer.');
+      return ['POST', `/study/naming/${payload.id}/answer`];
+    case 'completeNaming':
+      need(payload && isId(payload.id), 'Invalid IUPAC quiz.');
+      return ['POST', `/study/naming/${payload.id}/complete`];
     case 'deleteFlashcard':
     case 'deleteQuiz': {
       const id = typeof payload === 'string' ? payload : payload?.id;
@@ -115,7 +126,8 @@ const BODY_FIELDS = Object.freeze({
   tutorStart: ['question', 'conversation_id', 'level'], tutorReply: ['text'], tutorAction: ['action'],
   createFlashcard: ['topic', 'front', 'back', 'hint', 'conversation_id'], generateFlashcards: ['topic', 'conversation_id', 'count', 'level'],
   reviewFlashcard: ['rating', 'fsrs'], generateQuiz: ['topic', 'conversation_id', 'count', 'question_types', 'level'],
-  gradeQuizQuestion: ['question_id', 'selected_index', 'answer', 'self_grade'], completeQuiz: ['results']
+  gradeQuizQuestion: ['question_id', 'selected_index', 'answer', 'self_grade'], completeQuiz: ['results'],
+  startNaming: ['group', 'count', 'style'], answerNaming: ['question_id', 'selected_index', 'answer'], completeNaming: []
 });
 /** The JSON body main.cjs sends for a study command; undefined for study reads, deletes and every other command. */
 const studyBody = (command, payload) => Object.hasOwn(BODY_FIELDS, command) ? pick(payload, BODY_FIELDS[command]) : undefined;
@@ -125,6 +137,7 @@ function signedOutStudy(command) {
     case 'tutorList': return [];
     case 'listFlashcards': return {cards: [], due_count: 0, total_count: 0, topics: []};
     case 'listQuizzes': return {quizzes: []};
+    case 'listNaming': return {groups: []};
     case 'getMastery': return {
       overall: {mastery: 0, tier: 'just_started', tier_label: 'Just started', topics_count: 0, mastered_count: 0, attempts: 0, total_questions: 0, total_correct: 0, accuracy: 0, last_practiced: null},
       topics: [], recent: []

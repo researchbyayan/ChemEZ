@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import './home.css';
 
 type Tab='practice'|'guide'|'progress';
-type Section='flashcards'|'quizzes';
+type Section='flashcards'|'quizzes'|'naming';
 
 /* The pictures are drawn at 180 x 120 and rest in their finished state, so they also read well with Reduce Motion on. */
 
@@ -44,9 +44,18 @@ const Bars=()=><svg viewBox="0 0 180 120" fill="none">{TOPICS.map(([topic,width]
   <rect y="15" width={width} height="8" rx="4" className={'home-bar b'+(index+1)}/>
 </g>)}</svg>;
 
+const Naming=()=><svg viewBox="0 0 180 120" fill="none">
+  <path className="home-bonds" d="M45 69 75 52 105 69 135 52 M75 52V18"/>
+  <g className="home-right">
+    <rect x="34" y="82" width="112" height="22" rx="8"/>
+    <text className="home-formula" x="90" y="97" textAnchor="middle">2-methylbutane</text>
+  </g>
+</svg>;
+
 const CARDS:{id:string;title:string;about:string;tab:Tab;section?:Section;Picture:()=>React.JSX.Element}[]=[
   {id:'flashcards',title:'Flashcards',about:'Learn any topic and review it on time',tab:'practice',section:'flashcards',Picture:Flashcard},
   {id:'quizzes',title:'Quizzes',about:'Test yourself on any topic',tab:'practice',section:'quizzes',Picture:Quiz},
+  {id:'naming',title:'IUPAC Quiz',about:'Name the structure you see',tab:'practice',section:'naming',Picture:Naming},
   {id:'guide',title:'Guide Me',about:'Work through a problem step by step',tab:'guide',Picture:Steps},
   {id:'progress',title:'Progress',about:'See which topics need more work',tab:'progress',Picture:Bars},
 ];

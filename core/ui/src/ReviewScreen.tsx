@@ -658,10 +658,10 @@ export function ReviewScreen({
           </div>
         ) : (
           <>
-            <textarea
+            <label htmlFor={`${ids}-response`} className="study-muted">Answer in one to four sentences</label>
+            <textarea id={`${ids}-response`}
               className="study-input"
               aria-labelledby={`${ids}-prompt`}
-              placeholder="Answer in one to four sentences"
               rows={4}
               maxLength={4000}
               value={answer}
@@ -685,7 +685,7 @@ export function ReviewScreen({
               {grade ? 'Next' : 'Skip'}
             </button>
           ) : (
-            <button type="button" className="study-primary" disabled={finishing || grading || answered.length === 0} onClick={() => void finishQuiz()}>
+            <button type="button" className={!grade && asked.kind === 'short_answer' ? 'study-ghost' : 'study-primary'} disabled={finishing || grading || answered.length === 0} onClick={() => void finishQuiz()}>
               {finishing ? 'Saving…' : 'Finish'}
             </button>
           )}
@@ -740,7 +740,7 @@ export function ReviewScreen({
               </div>
               <div className="study-field">
                 <label htmlFor={`${ids}-label`}>Topic name (optional)</label>
-                <input id={`${ids}-label`} className="study-input" maxLength={120} placeholder="Uses the chat title" value={newTopic} onChange={(event) => setNewTopic(event.target.value)} />
+                <input id={`${ids}-label`} className="study-input" maxLength={120} placeholder="Acids and bases" value={newTopic} onChange={(event) => setNewTopic(event.target.value)} />
               </div>
             </div>
           )}
@@ -796,7 +796,7 @@ export function ReviewScreen({
                 </div>
               ))}
               <div className="study-actions">
-                <button type="submit" className="study-primary" disabled={saving || !draft.topic.trim() || !draft.front.trim() || !draft.back.trim()}>
+                <button type="submit" className={connected ? "study-ghost" : "study-primary"} disabled={saving || !draft.topic.trim() || !draft.front.trim() || !draft.back.trim()}>
                   {saving ? 'Saving…' : 'Save Card'}
                 </button>
               </div>
@@ -809,7 +809,7 @@ export function ReviewScreen({
 
   const title = mode === 'generate'
     ? (isQuiz ? 'Create a Quiz' : 'Create Flashcards')
-    : running ? topicName(quiz!.title) : isQuiz ? 'Your Quizzes' : 'Your Flashcards';
+    : running ? topicName(quiz!.title) : isQuiz ? 'Quizzes' : 'Flashcards';
 
   return (
     <section ref={root} className="study-review" aria-label={isQuiz ? 'Quizzes' : 'Flashcards'} tabIndex={-1}>
@@ -854,7 +854,7 @@ export function ReviewScreen({
             </p>
             {isQuiz && !connected
               ? <ConnectNotice text="Creating a quiz needs an AI service." onConnect={onConnect} />
-              : <button type="button" className="study-primary" onClick={openCreate}>{isQuiz ? 'Create a Quiz' : 'Create Flashcards'}</button>}
+              : <button type="button" className="study-primary" onClick={openCreate}><i className="fas fa-plus" aria-hidden="true" />Create</button>}
           </div>
         )}
     </section>

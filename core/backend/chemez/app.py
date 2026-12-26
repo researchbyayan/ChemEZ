@@ -1000,6 +1000,7 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
 
     # Imported here so the chemistry worker processes, which load this module, do not load the study code.
     from .mastery import clear_mastery_data, create_mastery_router, export_mastery_data
+    from .naming import create_naming_router
     from .study import clear_study_data, create_study_router, export_study_data
     from .tutor import clear_tutor_data, create_tutor_router, export_tutor_data
 
@@ -1023,6 +1024,8 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
         except ProcessingError as exc:
             if operation=='study-grade':
                 return {'verdict':None,'expected':''}  # the model grades it instead
+            if operation=='study-draw':
+                raise HTTPException(503,'The structures could not be drawn. Try again.') from exc
             raise ProviderError('ChemEZ could not check these questions, so they were not saved. Try again.') from exc
 
     async def open_conversation(cid):
@@ -1031,6 +1034,7 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
 
     current_store=lambda:store
     app.include_router(create_study_router(current_store,study_model,study_check,open_conversation))
+    app.include_router(create_naming_router(current_store,study_check))
     app.include_router(create_tutor_router(current_store,study_model,study_check))
     app.include_router(create_mastery_router(current_store))
 

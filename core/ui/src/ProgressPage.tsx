@@ -80,7 +80,7 @@ export default function ProgressPage({onPracticeTopic, revision = 0, request = s
   return (
     <section className="progress-page" aria-label="Your progress">
       <header className="study-header">
-        <h3>Your Progress</h3>
+        <h3>Progress</h3>
         {hasHistory && !confirmReset && (
           <button type="button" className="study-ghost" onClick={() => setConfirmReset(true)}>Reset</button>
         )}

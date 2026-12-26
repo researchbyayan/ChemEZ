@@ -26,19 +26,26 @@ const windowHtml = (props: Partial<ComponentProps<typeof StudyWindow>>) => rende
 const review = (props: Partial<ComponentProps<typeof ReviewScreen>>) => renderToStaticMarkup(createElement(ReviewScreen, {
   section: 'flashcards', mode: 'review', onMode: noop, connected: true, onConnect: noop, request: never, ...props,
 }));
-const selected = (html: string) => [...html.matchAll(/<button[^>]*aria-selected="true"[^>]*>([^<]*)</g)].map((match) => match[1]);
+const selected = (html: string) => [...html.matchAll(/<button[^>]*aria-selected="true"[^>]*>(?:<i [^>]*><\/i>)?([^<]*)</g)].map((match) => match[1]);
 
 describe('opening Study', () => {
   it('lands on the place the front page asked for', () => {
     expect(selected(windowHtml({section: 'flashcards'}))).toEqual(['Practice', 'Flashcards']);
     expect(selected(windowHtml({section: 'quizzes'}))).toEqual(['Practice', 'Quizzes']);
+    expect(selected(windowHtml({section: 'naming'}))).toEqual(['Practice', 'IUPAC Quiz']);
     expect(selected(windowHtml({tab: 'guide'}))).toEqual(['Guide Me']);
     expect(selected(windowHtml({tab: 'progress'}))).toEqual(['Progress']);
   });
   it('welcomes a new learner with a way to start', () => {
     const empty = {cards: [], quizzes: []};
-    expect(review({initial: empty})).toMatch(/No Flashcards Yet.*Create Flashcards<\/button>/s);
-    expect(review({initial: empty, section: 'quizzes'})).toMatch(/No Quizzes Yet.*Create a Quiz<\/button>/s);
+    for (const section of ['flashcards', 'quizzes'] as const) {
+      const html = review({initial: empty, section});
+      const title = section === 'quizzes' ? 'Quizzes' : 'Flashcards';
+      expect(html).toContain(`<h3>${title}</h3>`);
+      expect(html).toContain(`No ${title} Yet`);
+      expect(html.match(/fa-plus[^>]*><\/i>Create<\/button>/g)).toHaveLength(1);
+      expect(html.match(/Create<\/button>/g)).toHaveLength(1);
+    }
     expect(renderToStaticMarkup(createElement(ProgressPage, {initial: EMPTY_MASTERY_SUMMARY, onPracticeTopic: noop, request: never}))).toContain('Start Practicing');
   });
   it('never offers a diagram or structure quiz', () => {
@@ -49,6 +56,7 @@ describe('opening Study', () => {
     expect([tabForKey('ArrowRight', 2, 3), tabForKey('ArrowLeft', 0, 3), tabForKey('Home', 1, 3), tabForKey('End', 0, 3), tabForKey('a', 0, 3)]).toEqual([0, 2, 0, 2, null]);
   });
   it('opens a topic from Progress where it can be practiced', () => {
+    expect(practiceTarget('quiz', 'IUPAC naming: alkanes', false)).toEqual({section: 'naming', mode: 'review'});
     expect(practiceTarget('flashcard', 'Buffers', true)).toEqual({section: 'flashcards', mode: 'review'});
     expect(practiceTarget('quiz', 'Buffers', true)).toEqual({section: 'quizzes', mode: 'generate'});
     expect(practiceTarget('quiz', 'Buffers', false)).toEqual({section: 'quizzes', mode: 'review'});

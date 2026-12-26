@@ -6,6 +6,7 @@ if((window as unknown as {chemez?:{platform?:string}}).chemez?.platform==='darwi
 import {RenderBoundary} from './RenderBoundary';
 import '@fortawesome/fontawesome-free/css/all.min.css';
 import './icons.css';
+import './tokens.css';
 import './style.css';
 import './chat-layout.css';
 import './diagram-layout.css';
