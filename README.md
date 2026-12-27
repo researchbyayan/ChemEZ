@@ -18,12 +18,11 @@
 &nbsp;
 <a href="https://github.com/researchbyayan/ChemEZ/releases/latest"><img src="assets/readme-get-windows.svg" width="184" height="34" alt="Download for Windows"></a>
 &nbsp;
-<a href="https://github.com/researchbyayan/ChemEZ/releases/latest"><img src="assets/readme-get-linux.svg" width="184" height="34" alt="Download for Linux"></a>
 
 <br>
 
 <a href="https://github.com/researchbyayan/ChemEZ/releases/latest"><img src="https://img.shields.io/github/v/release/researchbyayan/ChemEZ?label=release&color=0071e3" alt="Latest release"></a>
-<img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-0071e3" alt="Platforms: macOS, Windows, Linux">
+<img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-0071e3" alt="Platforms: macOS, Windows">
 <a href="https://github.com/researchbyayan/ChemEZ/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/researchbyayan/ChemEZ/build.yml?branch=main&label=build" alt="Build status"></a>
 <img src="https://img.shields.io/badge/python-3.11-3776ab?logo=python&logoColor=white" alt="Python 3.11">
 <img src="https://img.shields.io/badge/electron-45-47848f?logo=electron&logoColor=white" alt="Electron 45">
@@ -46,13 +45,12 @@
 | **Mac, Apple Silicon** | Native arm64 DMG | macOS 14+ | [Download DMG](https://github.com/researchbyayan/ChemEZ/releases/download/0.1.4/ChemEZ-0.1.4-mac-arm64.dmg) |
 | **Mac, Intel** | Native x64 DMG | macOS 14+ | [Download DMG](https://github.com/researchbyayan/ChemEZ/releases/download/0.1.4/ChemEZ-0.1.4-mac-x64.dmg) |
 | **Windows** | x64 setup EXE | Windows 10 or 11 | [Download setup](https://github.com/researchbyayan/ChemEZ/releases/download/0.1.4/ChemEZ-0.1.4-win-x64.exe) |
-| **Linux** | x64 AppImage | 64-bit Linux | [Download AppImage](https://github.com/researchbyayan/ChemEZ/releases/download/0.1.4/ChemEZ-0.1.4-linux-x86_64.AppImage) |
 
 Every installer is under 250 MB and includes RDKit and the chemistry runtime. Packaged users do not need to install Python, Node.js, LaTeX, or a local language model. Verify downloads with the [SHA256 checksums](https://github.com/researchbyayan/ChemEZ/releases/download/0.1.4/SHA256SUMS.txt). [Follow release progress](docs/RELEASE_PROGRESS.md).
 
 ChemEZ is unsigned, so macOS and Windows may show an initial security warning. Follow the one-time opening steps in the [release notes](https://github.com/researchbyayan/ChemEZ/releases/tag/0.1.4).
 
-**Updates:** ChemEZ checks GitHub for a new release and offers it at most once a week. On Windows and Linux it downloads in the background and installs when you restart. On Mac it downloads the new DMG and opens it for you to drag into Applications (installing in place needs an Apple-signed app). If you have the 0.1.2 beta, install 0.1.4 by hand once; it can't update itself. 0.1.3 offers 0.1.4 in the app.
+**Updates:** ChemEZ checks GitHub for a new release and offers it at most once a week. On Windows it downloads in the background and installs when you restart. On Mac it downloads the new DMG and opens it for you to drag into Applications (installing in place needs an Apple-signed app). If you have the 0.1.2 beta, install 0.1.4 by hand once; it can't update itself. 0.1.3 offers 0.1.4 in the app.
 
 > **New in 0.1.4:** spectra graphs, 24 labelled mechanism families with fishhook arrows, typeset formulas, offline calculations, DOI-resolved references, chats that name themselves, and a refreshed chat window with a floating message box.
 

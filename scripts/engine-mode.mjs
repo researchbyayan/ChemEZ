@@ -4,7 +4,7 @@ import {existsSync,readFileSync,readdirSync} from 'node:fs';
 import path from 'node:path';
 
 export const engineBinary=process.platform==='win32'?'chemez-backend.exe':'chemez-backend';
-const TARGETS={'darwin-arm64':'mac-arm64','darwin-x64':'mac-x64','win32-x64':'windows-x64','linux-x64':'linux-x64'};
+const TARGETS={'darwin-arm64':'mac-arm64','darwin-x64':'mac-x64','win32-x64':'windows-x64'};
 export function engineTarget(){
   const target=TARGETS[`${process.platform}-${process.arch}`];
   if(!target)throw new Error(`There is no engine download target for ${process.platform}-${process.arch}.`);

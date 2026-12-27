@@ -4,7 +4,7 @@ The archive holds whisper.cpp's whisper-cli and the tiny.en speech model. The ap
 dictation up (desktop/whisper.cjs), so installers stay small and this only has to run again for a new version.
 Prints the entry to paste into desktop/dictation-files.cjs.
 
-usage: build-dictation.py mac-arm64|mac-x64|windows-x64|linux-x64 [--upload]
+usage: build-dictation.py mac-arm64|mac-x64|windows-x64 [--upload]
 """
 import hashlib
 import importlib.util
@@ -26,7 +26,7 @@ SOURCE_COMMIT = "96ec4d9823e9d0211944172da35f9f29134af990"
 MODEL = "ggml-tiny.en-q5_1.bin"
 MODEL_URL = f"https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/{MODEL}"
 MODEL_SHA256 = "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b"
-TARGETS = {"mac-arm64": "darwin", "mac-x64": "darwin", "windows-x64": "win32", "linux-x64": "linux"}
+TARGETS = {"mac-arm64": "darwin", "mac-x64": "darwin", "windows-x64": "win32"}
 
 
 def flags(target):

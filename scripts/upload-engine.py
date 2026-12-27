@@ -30,7 +30,7 @@ def load_engine(repo):
         raise UploadError("build/engine/engine.json is missing. Package with CHEMEZ_ENGINE_REPO set first.")
     engine = json.loads(descriptor.read_text(encoding="utf-8"))
     target, sha256 = str(engine.get("target")), str(engine.get("sha256"))
-    if target not in {"mac-arm64", "mac-x64", "windows-x64", "linux-x64"} or not re.fullmatch(r"[a-f0-9]{64}", sha256):
+    if target not in {"mac-arm64", "mac-x64", "windows-x64"} or not re.fullmatch(r"[a-f0-9]{64}", sha256):
         raise UploadError("build/engine/engine.json has an invalid target or sha256.")
     remote = f"engine/{target}/{sha256}.tar.gz"
     if engine.get("url") != f"https://huggingface.co/{repo}/resolve/main/{remote}":
