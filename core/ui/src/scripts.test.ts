@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {chemScripts,mathDelimiters} from './scripts';
+import {chemScripts,mathDelimiters,safeMath} from './scripts';
 describe('plain-text sub and superscripts',()=>{
   it('turns mechanism names, formulas and charges into math',()=>{
     expect(chemScripts('a typical S_N2 reaction')).toBe('a typical $\\mathrm{S_{N}}$2 reaction');
@@ -56,18 +56,75 @@ describe('formulas with a coefficient',()=>{
     expect(chemScripts('2Cr2O7^2-')).toBe('2$\\ce{Cr2O7^{2-}}$');
   });
   it('leaves spectra, orbitals and other numbers alone',()=>{
-    for(const text of ['¹H NMR 3.7 (3H, s), 1H-NMR','13C NMR','a 4N+2 rule','3D and 2p6','CAS 50-78-2','10^-3 mol'])expect(chemScripts(text)).toBe(text);
+    for(const text of ['¹H NMR 3.7 (3H, s), 1H-NMR','13C NMR','a 4N+2 rule','3D and 2p6','CAS 50-78-2'])expect(chemScripts(text)).toBe(text);
+    // A power of ten is a number, not a species: no \ce, which would set it as a formula.
+    expect(chemScripts('10^-3 mol')).toBe('$10^{-3}$ mol');
   });
 });
 
 describe('maths delimiters',()=>{
+  it('rewrites LaTeX delimiters as the dollars this renderer reads',()=>{
+    // remark-math parses only dollars, so \( \) and \[ \] reached the page as their own source.
+    expect(mathDelimiters('\\(x = 2\\)')).toBe('$x = 2$');
+    expect(mathDelimiters('\\[E = 1.16\\]')).toBe('$$E = 1.16$$');
+    expect(mathDelimiters('1. Moles: \\(n = MV = 0.00500\\,\\text{mol}\\)')).toBe('1. Moles: $n = MV = 0.00500\\,\\text{mol}$');
+  });
   it('repairs mismatched and doubled delimiters',()=>{
-  // Real answers: a Nernst result and an acid-base equation that both failed to render.
-  expect(mathDelimiters('4. Result:\n\\[E=1.16\\ \\text{V}\\)')).toBe('4. Result:\n\\[E=1.16\\ \\text{V}\\]');
-  expect(mathDelimiters('\\(x = 2\\]')).toBe('\\(x = 2\\)');
-  expect(mathDelimiters('\\($\\ce{CH3COOH + OH^- -> CH3COO^- + H2O}$\\)')).toBe('$\\ce{CH3COOH + OH^- -> CH3COO^- + H2O}$');
-  expect(mathDelimiters('\\[$\\ce{N2 + 3H2 <=> 2NH3}$\\]')).toBe('$\\ce{N2 + 3H2 <=> 2NH3}$');
-  // Correct maths is left exactly as it is.
-  for(const text of ['\\[E = 1.16\\]','\\(x = 2\\)','$\\ce{H2O}$','no maths at all'])expect(mathDelimiters(text)).toBe(text);
+    // Real answers: a Nernst result and an acid-base equation that both failed to render.
+    expect(mathDelimiters('4. Result:\n\\[E=1.16\\ \\text{V}\\)')).toBe('4. Result:\n$$E=1.16\\ \\text{V}$$');
+    expect(mathDelimiters('\\(x = 2\\]')).toBe('$x = 2$');
+    expect(mathDelimiters('\\($\\ce{CH3COOH + OH^- -> CH3COO^- + H2O}$\\)')).toBe('$\\ce{CH3COOH + OH^- -> CH3COO^- + H2O}$');
+    expect(mathDelimiters('\\[$\\ce{N2 + 3H2 <=> 2NH3}$\\]')).toBe('$\\ce{N2 + 3H2 <=> 2NH3}$');
+  });
+  it('drops an empty pair instead of printing stray dollars',()=>{
+    // "3. Neutralisation: \( \)" appeared in real answers; "$ $" would show the dollars.
+    expect(mathDelimiters('3. Neutralisation: \\( \\)')).toBe('3. Neutralisation: ');
+    expect(mathDelimiters('Cold dilute NaOH: \\[ \\]')).toBe('Cold dilute NaOH: ');
+  });
+  it('leaves text without maths, and code, untouched',()=>{
+    for(const text of ['$\\ce{H2O}$','no maths at all'])expect(mathDelimiters(text)).toBe(text);
+    expect(chemScripts('`\\(not maths\\)`')).toBe('`\\(not maths\\)`');
+  });
+});
+
+describe('what the renderer finally receives',()=>{
+  // The earlier repair produced valid LaTeX that this renderer silently ignored, so the check
+  // that matters is not the string but whether every piece of maths reaches KaTeX and renders.
+  const mathIn=(text:string)=>[...text.matchAll(/\$\$([\s\S]+?)\$\$|\$([^$\n]+)\$/g)].map(m=>m[1]??m[2]);
+  it('leaves no LaTeX delimiter behind and renders what it produces',async()=>{
+    const katex=(await import('katex')).default;
+    await import('katex/contrib/mhchem');
+    const answers=[
+      '1. Moles of AgNO3: \\(n = MV = 0.200\\,\\text{mol L}^{-1} \\times 0.0250\\,\\text{L}\\)',
+      '4. Substitution: \\[T = \\frac{-92.2}{-0.1987} = 464.0\\ \\text{K}\\]',
+      'Cell reaction: \\[\\text{Zn}(s)+\\text{Cu}^{2+}(aq)\\rightarrow\\text{Zn}^{2+}(aq)\\]',
+      'epsilon = 9200 L mol^-1 cm^-1, lambda = 9.0×10^-10 m',
+      'the Br^- ion, Fe^{3+}, and a typical S_N2 reaction',
+    ];
+    for(const answer of answers){
+      const out=chemScripts(answer);
+      expect(out,answer).not.toMatch(/\\[[(\])]/);
+      const pieces=mathIn(out);
+      expect(pieces.length,answer).toBeGreaterThan(0);
+      for(const piece of pieces)expect(()=>katex.renderToString(piece,{throwOnError:true,strict:false}),piece).not.toThrow();
+    }
+  });
+});
+
+describe('maths that cannot parse',()=>{
+  it('repairs an extra brace and a trailing backslash',()=>{
+    // Both from real answers: a rate expression and a Hammett constant.
+    expect(safeMath('$\\text{Rate} \\approx k_1[\\text{R-X}] }$')).toBe('$\\text{Rate} \\approx k_1[\\text{R-X}] $');
+    expect(safeMath('$\\rho\\$')).toBe('$\\rho$');
+  });
+  it('closes a brace the model left open',()=>{
+    expect(safeMath('$\\frac{1}{2$')).toBe('$\\frac{1}{2}$');
+  });
+  it('shows the working as text rather than a red parse error',()=>{
+    // Nothing can be done with an invented command, so the learner reads it instead of an error.
+    expect(safeMath('$\\notacommand{x}$')).toBe('\\notacommand{x}');
+  });
+  it('leaves sound maths and ordinary dollars alone',()=>{
+    for(const text of ['$\\ce{H2O}$','$$E = mc^2$$','it costs $5 and $7 each'])expect(safeMath(text)).toBe(text);
   });
 });
