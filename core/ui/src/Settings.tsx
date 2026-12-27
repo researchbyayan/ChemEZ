@@ -81,13 +81,13 @@ function ConnectionSettings({initial,onClose,onSave,vision=false,onSwitch,publik
   // Any change after a successful check needs a new Save & connect.
   useEffect(()=>{setStatus(current=>current?.kind==='ok'?null:current);},[service,endpoint,authMode,model]);
 
-  async function discover(apiKey=key.trim()){
+  async function discover(apiKey=key.trim(),keepStatus=false){
     if(service==='publik')return;
     if(service==='compatible'&&!endpoint)return;
     if(service==='compatible'&&authMode==='none'&&!isLoopback(endpoint)){setStatus({kind:'error',text:'No-key access is only allowed for a gateway on this computer (localhost). Add a key for remote endpoints.'});return;}
     const run=++discoverRun.current;const asked=service;
     // A model list that arrives after a successful save must not undo "Connected".
-    setLoading(true);setStatus(current=>current?.kind==='ok'?current:null);
+    setLoading(true);setStatus(current=>keepStatus||current?.kind==='ok'?current:null);
     try{
       const provider=hosted[asked]?'compatible':asked;
       const result=await window.chemez.request('loadModels',{credential_slot:vision?'vision':'chat',provider:provider as 'gemini'|'ollama'|'compatible'|'openai'|'anthropic',...(hosted[asked]?{endpoint:hosted[asked]}:asked==='compatible'?{endpoint,auth_mode:authMode}:{}),...(!keyless&&apiKey?{api_key:apiKey}:{})});
@@ -101,7 +101,7 @@ function ConnectionSettings({initial,onClose,onSave,vision=false,onSwitch,publik
     }catch(e){if(run!==discoverRun.current)return;setManual(true);setStatus({kind:'error',text:friendly(e)});}finally{if(run===discoverRun.current)setLoading(false);}
   }
   // Load models as soon as the service can be asked: saved key or keyless mode. Also after a key is saved.
-  useEffect(()=>{if(keyless||savedKey)void discover();},[service,authMode,savedKey]);
+  useEffect(()=>{if(keyless||savedKey)void discover(undefined,true);},[service,authMode,savedKey]);
   // A typed URL is checked once typing pauses, not on every keystroke.
   useEffect(()=>{if(service!=='compatible'||!endpoint||!(keyless||savedKey))return;const timer=setTimeout(()=>void discover(),700);return()=>clearTimeout(timer);},[endpoint]);
   // A typed key is checked once it looks complete for its service; one that arrives in one go is checked straight away (onKey).
@@ -148,7 +148,14 @@ function ConnectionSettings({initial,onClose,onSave,vision=false,onSwitch,publik
     const run=++connectRun.current;
     setBusy(true);setStatus({kind:'info',text:'Approve ChemEZ in your browser. Then it picks the best free model that answers…'});
     try{const result=await window.chemez.signInOpenRouter!();if(run!==connectRun.current)return;setState(result);onSave(result);setModel(result.config?.model||'auto');setStatus({kind:'ok',text:`Signed in. Using ${result.config?.model.split('/').pop()}${result.config?.fallbacks?.length?`, with ${result.config.fallbacks.length} working backups`:''}.`});}
-    catch(e){if(run===connectRun.current)setStatus({kind:'error',text:friendly(e)});}finally{if(run===connectRun.current)setBusy(false);}
+    catch(e){
+      if(run!==connectRun.current)return;
+      // The key can be saved even when no model answered; show that, so a model can be picked by hand.
+      const saved=await window.chemez.request('getConfig').catch(()=>null);
+      if(run!==connectRun.current)return;
+      if(saved){setState(saved);onSave(saved);}
+      setStatus({kind:'error',text:friendly(e)});
+    }finally{if(run===connectRun.current)setBusy(false);}
   }
   async function usePublik(){
     setBusy(true);setStatus({kind:'info',text:'Connecting your Publik account…'});
@@ -175,6 +182,8 @@ function ConnectionSettings({initial,onClose,onSave,vision=false,onSwitch,publik
   }
   const info=services[service];
   const live=state.config&&order.includes(serviceOf(state.config))&&(state.ready??state.has_key);
+  // A service is in use only once it can answer. The default service has no key yet, so it is not.
+  const isLive=(id:Service)=>!!live&&id===serviceOf(state.config);
   const publikActive=active==='publik';
   return <dialog ref={dialog} className="settings api-settings" aria-labelledby="connect-title" onClose={e=>{if(e.currentTarget.isConnected&&!e.currentTarget.open)onClose();}} onCancel={e=>{if(busy){e.preventDefault();return;}onClose();}}>
     <div className="settings-header"><h2 id="connect-title">Model &amp; API</h2><button aria-label="Close settings" disabled={busy} onClick={onClose}><i className="fas fa-times" aria-hidden="true"/></button></div>
@@ -185,7 +194,7 @@ function ConnectionSettings({initial,onClose,onSave,vision=false,onSwitch,publik
     <form onSubmit={e=>{e.preventDefault();void connect();}}>
       <div className="service-grid" role="radiogroup" aria-label="Service" onKeyDown={cardKeys}>{order.map(id=><button key={id} type="button" role="radio" data-service={id} aria-checked={service===id} tabIndex={service===id?0:-1} disabled={busy} className="service-card" onClick={()=>choose(id)}>
         <i className={services[id].icon} aria-hidden="true"/><span className="service-name">{services[id].name}</span><span className="service-blurb">{services[id].blurb}</span>
-        {(id===active||state.saved_keys?.[id])&&<span className="service-badge">{id===active?'Active':'Key saved'}</span>}
+        {(isLive(id)||state.saved_keys?.[id])&&<span className="service-badge">{isLive(id)?'Active':'Key saved'}</span>}
       </button>)}</div>
       <p className="storage-note">{info.note}</p>
       {service==='publik'&&<div className="field-help">

@@ -363,7 +363,13 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
             except ProviderError as exc:
                 raise HTTPException(400,str(exc)) from exc
             if not best:
-                raise HTTPException(400,'None of the models this key lists answered just now. Try again in a minute, or choose a model yourself.')
+                # A sign-in hands its key over only once, so keep it. A key that is already saved stays as it is:
+                # when nothing answers, there is no telling whether the new one is any good.
+                saved=bool(config.api_key) and not await read_key(prefix+account(data))
+                if saved:
+                    vault.set(prefix+account(data),config.api_key)
+                    mark_key(prefix+account(data),True)
+                raise HTTPException(400,('Your key is saved, but none' if saved else 'None')+' of the models this key lists answered just now. Try again in a minute, or choose a model yourself.')
             data.update(model=best,fallbacks=backups)
         if config.api_key and not keyless(data):
             vault.set(prefix+account(data),config.api_key)

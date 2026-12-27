@@ -36,13 +36,37 @@ async function verify(token) {
     ...(typeof claims.name==='string'?{name:claims.name}:{}),
   };
 }
+// Google sign-in started by the app itself. Neon ties the finished sign-in to whoever holds the challenge
+// cookies from this first request, so the renewable session ends up here and not in the browser. Without it
+// the app only ever had a token that ran out within minutes, and asked for Google again on the next start.
+async function startGoogle(callbackURL, origin) {
+  const res = await fetch(issuer + '/sign-in/social', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: origin },
+    body: JSON.stringify({ provider: 'google', callbackURL }),
+    cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(12000),
+  });
+  const { url } = await res.json().catch(() => ({}));
+  const challenge = cookieJar(res.headers);
+  if (!res.ok || !challenge || typeof url !== 'string' || new URL(url).protocol !== 'https:') throw Error('Could not start Google sign-in. Try again.');
+  return { url, challenge };
+}
+async function finishGoogle(verifier, challenge, origin) {
+  const res = await fetch(issuer + '/get-session?neon_auth_session_verifier=' + encodeURIComponent(verifier), {
+    headers: { Cookie: challenge, Origin: origin }, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(12000),
+  });
+  if (!res.ok) throw Error('Google identity could not be verified.');
+  return refreshSession(cookieJar(res.headers, challenge));
+}
 // `signal` lets the person cancel: closing the browser tab tells us nothing.
 async function googleSignIn(open, mode = 'google', signal) {
   const script = await readFile(path.join(__dirname,'../dist/auth/google.js'));
   const prefix = '/'+crypto.randomBytes(32).toString('hex')+'/';
   const label = mode === 'email' ? 'Email' : 'Google';
+  const styles = await readFile(path.join(__dirname,'../dist/auth/return.css'),'utf8').catch(()=>'');
+  const page = (title,detail)=>`<!doctype html><title>${title} | ChemEZ</title><meta name="viewport" content="width=device-width, initial-scale=1"><style>${styles}</style><body><main><h1>${title}</h1><p>${detail}</p></main>`;
   return new Promise((resolve,reject)=>{
-    let origin;
+    let origin,challenge;
     const cancel = ()=>finish(Object.assign(Error('Sign-in was cancelled.'),{code:'CANCELLED'}));
     const timer = setTimeout(()=>finish(Error(`${label} sign-in timed out.`)),300000);
     function finish(error,identity) {
@@ -58,6 +82,18 @@ async function googleSignIn(open, mode = 'google', signal) {
       if(req.headers.host!==new URL(origin).host || !req.url.startsWith(prefix)) return res.writeHead(404).end();
       const route=req.url.slice(prefix.length).split('?')[0];
       if(req.method==='GET' && route==='google.js') return res.writeHead(200,{'Content-Type':'application/javascript'}).end(script);
+      if(req.method==='GET' && route==='finish' && challenge) {
+        // One use only: a second visit to this address finds no challenge to finish.
+        const used=challenge;challenge=undefined;
+        const answer=(status,title,detail)=>res.writeHead(status,{'Content-Type':'text/html; charset=utf-8',Connection:'close'}).end(page(title,detail));
+        try {
+          const verifier=new URL(req.url,origin).searchParams.get('neon_auth_session_verifier');
+          if(!verifier) throw Error();
+          const identity=await finishGoogle(verifier,used,origin);
+          answer(200,'Signed In','You can close this tab and return to ChemEZ.');finish(null,identity);
+        } catch {answer(401,'Sign-In Did Not Finish','Return to ChemEZ and try signing in again.');finish(Error('Google sign-in did not finish. Try again.'));}
+        return;
+      }
       if(req.method==='GET' && ['','finish'].includes(route)) return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(`<title>ChemEZ</title><p>Connecting to ${label}…</p><script src="google.js"></script>`);
       if(req.method!=='POST' || route!=='complete' || req.headers.origin!==origin) return res.writeHead(403).end();
       try {
@@ -72,7 +108,11 @@ async function googleSignIn(open, mode = 'google', signal) {
     signal?.addEventListener('abort',cancel,{once:true});
     server.listen(0,'127.0.0.1',()=>{
       origin='http://127.0.0.1:'+server.address().port;
-      open(origin+prefix+(mode==='email'?'?mode=email':'')).catch(finish);
+      if(mode==='email') return open(origin+prefix+'?mode=email').catch(finish);
+      startGoogle(origin+prefix+'finish',origin).then(started=>{
+        if(signal?.aborted) return;
+        challenge=started.challenge;return open(started.url);
+      }).catch(finish);
     });
   });
 }
