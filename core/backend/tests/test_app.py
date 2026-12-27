@@ -732,6 +732,25 @@ async def test_a_structure_is_drawn_once_even_under_two_names(tmp_path):
     assert [l['block']['type'] for l in lines if l['type']=='block']==['markdown','molecule']
 
 
+async def test_kekule_contributors_are_both_drawn(tmp_path):
+    # Two Kekule forms of benzene share a canonical SMILES but are written and drawn differently,
+    # and an answer about resonance needs both. Deduplicating on the canonical form dropped the
+    # second, which the packaged Linux smoke caught.
+    class Provider:
+        def __init__(self,*args):pass
+        async def stream(self,messages,system=None):
+            yield json.dumps({'blocks':[{'type':'markdown','text':'Benzene has two equivalent Kekule contributors.'},
+                                        {'type':'molecule','smiles':'C1=CC=CC=C1','label':'Benzene contributor I','formula':'C6H6'},
+                                        {'type':'molecule','smiles':'C1C=CC=CC=1','label':'Benzene contributor II','formula':'C6H6'}]})
+    app=create_app(tmp_path,'t',MemoryVault(),Provider)
+    async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test',headers={'Authorization':'Bearer t'}) as client:
+        await configure(client)
+        lines=[json.loads(l) for l in (await client.post('/chat',json={'text':'Draw the Kekule structures of benzene'})).text.splitlines()]
+    blocks=[l['block'] for l in lines if l['type']=='block']
+    assert [b['type'] for b in blocks]==['markdown','molecule','molecule']
+    assert [b['label'] for b in blocks[1:]]==['Benzene contributor I','Benzene contributor II']
+
+
 def test_the_deadliest_hazards_are_shown_not_the_lowest_numbered():
     from chemez.compounds import worst_first
     # Phosgene: sorted by code, "fatal if inhaled" falls off the end of the list.

@@ -77,6 +77,9 @@ def prepare_answer(text):
     if not isinstance(data,dict) or not isinstance(data.get('blocks'),list) or not 1 <= len(data['blocks']) <= 50:
         return [error_block('The model returned an invalid answer structure.')], True
     result, failed = [], False
+    # The SMILES the model wrote for each drawn card, before ChemEZ canonicalised it. Two Kekule
+    # contributors are one molecule once canonical, so only the written forms tell them apart.
+    as_written = {}
     # Limit total native work as well as individual molecule size. A model can otherwise
     # request hundreds of 250-atom depictions inside one nominally valid answer.
     def structures(value):
@@ -138,6 +141,8 @@ def prepare_answer(text):
                         pass
                 if rendered is None:
                     raise ValueError('Resonance contributors must use the same atoms in the same SMILES order and the same connectivity, formula and net charge; only bond orders, charges and lone pairs may change.')
+            if block.type=='molecule':
+                as_written[id(rendered)]=block.smiles
             result.append(rendered)
             if block.type=='resonance' and any(c.get('limitation') for c in rendered['contributors']):
                 failed=True
@@ -160,13 +165,18 @@ def prepare_answer(text):
                 message = f"{message[:-1]} ({item.get('type','unknown') if isinstance(item,dict) else 'unknown'} block — {details})."[:500]
             result.append(error_block(message))
     # The same structure drawn twice teaches nothing and, when the two cards carry different
-    # names (a pair of "enantiomers" with one SMILES), it states something untrue.
+    # names (a pair of "enantiomers" with one SMILES), it states something untrue. Judge that on
+    # the SMILES the model wrote, not the canonical one: Kekule contributors of benzene are
+    # written differently and drawn differently, and both belong on the page, but they share a
+    # canonical form and comparing those would silently drop the second.
     deduped, drawn_already = [], set()
     for block in result:
-        if block.get('type') == 'molecule' and isinstance(block.get('smiles'), str):
-            if block['smiles'] in drawn_already:
-                continue
-            drawn_already.add(block['smiles'])
+        if block.get('type') == 'molecule':
+            written = as_written.get(id(block), block.get('smiles'))
+            if isinstance(written, str):
+                if written in drawn_already:
+                    continue
+                drawn_already.add(written)
         deduped.append(block)
     result = deduped
     # A specific structure error already explains the missing drawing.
