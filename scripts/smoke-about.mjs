@@ -16,7 +16,9 @@ if(captureReadme){
 const server=createServer((req,res)=>{let body='';req.on('data',chunk=>body+=chunk);req.on('end',()=>{const content=body.includes('single most useful next message')?'What controls the selectivity of Grignard addition?':JSON.stringify(answer);res.writeHead(200,{'Content-Type':'text/event-stream'});res.end('data: '+JSON.stringify({choices:[{delta:{content}}]})+'\n\ndata: [DONE]\n\n');});});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 let instance;
 try{
- const captureArgs=captureReadme?['--force-device-scale-factor=2']:[];
+ // An AppImage extracted for testing has lost the setuid bit on its sandbox helper, so the
+ // Linux checks ask for the sandbox to be left off, as the packaged smokes already do.
+ const captureArgs=[...(captureReadme?['--force-device-scale-factor=2']:[]),...(process.argv.includes('--no-sandbox')?['--no-sandbox']:[])];
  instance=await electron.launch({...(executable?{executablePath:executable,args:captureArgs}:{args:[...captureArgs,path.join(root,'desktop/main.cjs')]}),env:{...process.env,CHEMEZ_PROFILE:profile,CHEMEZ_SESSION_ONLY:'1'},timeout:launchTimeout(executable)});
  const page=await instance.firstWindow({timeout:launchTimeout(executable)});const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await waitForEngine(page,executable);
