@@ -152,3 +152,24 @@ test('while the engine is still downloading, sign-in and an answer can be cancel
     assert.deepEqual(sent.at(-1),['chemez:event',{type:'finished'}]);
   }finally{main.exports.useBackendReady(undefined);}
 });
+test('Publik sign-in uses only Publik’s AI, and other accounts never keep it',async t=>{
+  const publik=require('./publik.cjs'),URL_='https://publikhq.com/api/v1';let choice='own_key';
+  t.mock.method(publik,'ensureSignedIn',async()=>({key:'pk_test',wallet:{account:{handle:'tester'}}}));
+  t.mock.method(publik,'readCredential',()=>null);
+  t.mock.method(publik,'setChoice',value=>{choice=value;});
+  t.mock.method(publik,'resolveProvider',()=>choice==='publik'?{kind:'publik',baseURL:URL_,apiKey:'pk_test'}:{kind:'needs_own_key'});
+  const save=config=>fetch('undefined/config',{method:'PUT',body:JSON.stringify(config)});
+  await signIn(A);await save({provider:'openai',endpoint:'',model:'m',api_key:'key-a'});
+  const first=await call('chemez:sign-in','publik');
+  assert.equal(first.ok,true);assert.equal(first.config.config.endpoint,URL_);assert.equal(first.config.ready,true);assert.equal(choice,'publik');
+  // An own service saved by a Publik account gives way to Publik; a Publik model they picked stays.
+  await save({provider:'openai',endpoint:'',model:'m',api_key:'key-p'});
+  assert.equal((await call('chemez:sign-in','publik')).config.config.endpoint,URL_);
+  await save({provider:'compatible',endpoint:URL_,model:'publik-smart',api_key:'pk_test'});
+  assert.equal((await call('chemez:sign-in','publik')).config.config.model,'publik-smart');
+  const back=await signIn(A);
+  assert.equal(back.config.config.provider,'openai');assert.equal(back.config.ready,true);
+  await save({provider:'compatible',endpoint:URL_,model:'publik-balanced',api_key:'pk_test'});
+  const cleaned=await signIn(A);
+  assert.notEqual(cleaned.config.config.endpoint,URL_);assert.equal(backend.keys['compatible:'+URL_],undefined);
+});

@@ -5,6 +5,7 @@ Each builder edits one RDKit molecule step by step (atoms are never deleted, so 
 fixed), writes every panel as SMILES and translates the arrows into that SMILES's atom order.
 The panels then go through the normal electron-counting check like any model answer.
 """
+import inspect
 import re
 from rdkit import Chem
 
@@ -627,7 +628,9 @@ NAMES = ('SN1', 'SN2', 'E1', 'E2', 'Fischer esterification', 'HX addition', 'hal
 
 
 def key(name):
-    text = re.sub(r'[\s_-]+', ' ', (name or '').strip().lower())
+    if not isinstance(name, str):
+        name = ''
+    text = re.sub(r'[\s_-]+', ' ', name.strip().lower())
     compact = {name.replace('_', ''): name for name in BUILDERS}
     return ALIASES.get(text) or compact.get(text.replace(' ', ''), text.replace(' ', ''))
 
@@ -649,8 +652,19 @@ def build(name, reactants):
 def _build(name, reactants):
     builder = BUILDERS.get(key(name))
     if builder is None:
-        raise ValueError(f'ChemEZ has no built-in mechanism called "{name}". Built-in: ' + ', '.join(NAMES) + '.')
-    return builder(*reactants)
+        shown = name if isinstance(name, str) else type(name).__name__
+        raise ValueError(f'ChemEZ has no built-in mechanism called "{shown}". Built-in: ' + ', '.join(NAMES) + '.')
+    # A model may send the reactants as objects, or send too few or too many. Say what this
+    # mechanism needs instead of failing: the repair round can then send it correctly.
+    given = [r.get('smiles') if isinstance(r, dict) else r for r in reactants or []]
+    given = [r for r in given if isinstance(r, str) and r.strip()]
+    signature = inspect.signature(builder)
+    required = [p for p in signature.parameters.values() if p.default is inspect.Parameter.empty]
+    if not len(required) <= len(given) <= len(signature.parameters):
+        label = LABELS.get(key(name), name if isinstance(name, str) else 'this mechanism')
+        wanted = ', '.join(signature.parameters)
+        raise ValueError(f'The built-in {label} mechanism needs {len(required)} to {len(signature.parameters)} reactant SMILES ({wanted}), but {len(given)} usable one(s) were given. Send "reactants" as a list of plain SMILES strings in that order.')
+    return builder(*given)
 
 
 def _fragments(item, answer):

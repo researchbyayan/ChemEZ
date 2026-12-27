@@ -93,4 +93,4 @@ function createAccountData({userData,callBackend}){
   }
   return {readProfile,writeProfile:(subject,profile)=>write(profileFile(subject),profile),switchKeys,removeAccount};
 }
-module.exports={createAccountData,parseName,SUBJECT};
+module.exports={createAccountData,isPublik,parseName,SUBJECT};

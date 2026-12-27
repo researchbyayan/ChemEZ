@@ -1,5 +1,5 @@
-export const LEGAL_VERSION = '2026-12-19';
-export const LEGAL_DATE = 'December 19, 2026';
+export const LEGAL_VERSION = '2026-12-26';
+export const LEGAL_DATE = 'December 26, 2026';
 
 export interface LegalSection {
   heading: string;
@@ -9,7 +9,7 @@ export interface LegalSection {
 export const PRIVACY_SECTIONS: LegalSection[] = [
   {
     heading: 'What we collect',
-    body: 'When you create an account, we store your name, email, birth year, country, optional school, study level, the Terms/Privacy version you accepted, and whether you opted in to update emails (off by default). When you use ChemEZ, we store your chats and compressed WebP versions of images you attach. If you save your own AI API key, we store it encrypted.',
+    body: 'When you create an account, we store your name, email, birth year, country, optional school, study level, the Terms/Privacy version you accepted, and whether you opted in to update emails (off by default). When you use ChemEZ, we store your chats and compressed WebP versions of images you attach. If you save your own AI API key, it stays on your computer and is never sent to us.',
   },
   {
     heading: 'What we do not collect',
@@ -17,11 +17,11 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
   },
   {
     heading: 'Where your data goes',
-    body: 'Your account, profile, chats, compressed images, and encrypted keys are stored with Neon. If you sign in with Google, Google handles sign-in. If you sign in with Publik, Publik handles your Publik account and usage percentage. Your questions and up to 24 recent chat messages are sent to the AI provider you choose to generate answers. The app downloads its chemistry engine, and the dictation files if you set up dictation, from Hugging Face, which sees your computer’s IP address like any download site.',
+    body: 'Your account, profile, chats, and compressed images are stored with Neon. Your API key is not: it stays on your computer. If you sign in with Google, Google handles sign-in. If you sign in with Publik, Publik handles your Publik account and usage percentage. Your questions and up to 24 recent chat messages are sent to the AI provider you choose to generate answers. The app downloads its chemistry engine, and the dictation files if you set up dictation, from Hugging Face, which sees your computer’s IP address like any download site.',
   },
   {
     heading: 'Security',
-    body: 'ChemEZ uses standard encryption. Saved API keys are encrypted with AES-256-GCM using a fresh random IV per key, and the encryption secret is stored only in server secrets, never in the database, source code, or application. Chats are encrypted in transit (HTTPS) and at rest, not end-to-end encrypted.',
+    body: 'Chats are encrypted in transit (HTTPS) and at rest, not end-to-end encrypted. A saved API key is written to a private file in ChemEZ\u2019s data folder that only your computer user account can read. The file itself is not encrypted, because unsigned builds cannot reach the system keychain without asking you for a separate password. Anyone who can read your user account can read that file, so use a key you are willing to keep on this computer, and remove it in Model & API when you are done with it.',
   },
   {
     heading: 'How long we keep it & deletion',

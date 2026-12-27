@@ -41,7 +41,7 @@ main:has(.welcome) .conversation-scroll{ flex:0 1 auto; overflow:visible; }
 .welcome>p{ font-size:14px; line-height:1.6; color:#9eaaa3; }
 .composer-area{ width:100%; max-width:830px; padding:12px 28px 15px; }
 main:has(.welcome) .composer-area{ margin:0 auto 40px; padding-top:0; }
-.composer{ padding:18px 18px 12px; border-radius:26px; background:linear-gradient(145deg,#ffffff08,#ffffff03); border:1px solid #ffffff25; box-shadow:0 4px 18px #0002;  }
+.composer{ padding:18px 18px 12px; border-radius:26px; background:linear-gradient(145deg,#ffffff08,#ffffff03); border:1px solid #ffffff25; box-shadow:0 4px 18px #0002; backdrop-filter:blur(14px); }
 .composer:focus-within{ border-color:#ffffff40; }
 .composer textarea{ font-size:16px; line-height:1.65; min-height:48px; color:#edf0ee; }
 .composer textarea::placeholder{ color:#a5aea8; }
@@ -55,10 +55,6 @@ main:has(.welcome) .composer-area{ margin:0 auto 40px; padding-top:0; }
 .composer-caption{ justify-content:center; font-size:10px; padding-top:11px; }
 .composer-caption>span:first-child{ display:none; }
 .composer-caption>span:last-child{ max-width:none; text-align:center; }
-.suggestions{ display:flex; justify-content:center; gap:10px; margin-top:22px; }
-:root .app-shell .suggestions>button{ gap:8px; min-height:37px; padding:8px 12px; border-radius:20px; background:transparent!important; border:1px solid #ffffff19!important; box-shadow:none!important; font-size:12px; color:#b9c8bf; }
-:root .app-shell .suggestions>button:hover{ background:#ffffff07!important; border-color:#9aefae35!important; }
-.suggestions i{ color:#9aefae; font-size:13px!important; }
 .messages{ max-width:830px; padding:32px 32px 20px; }
 .message{ gap:16px; margin-bottom:35px; }
 .message-avatar{ width:24px; height:27px; margin-top:3px; padding:1px; }
@@ -99,7 +95,7 @@ button{ transition:color 120ms ease,background-color 120ms ease,border-color 120
 :root .app-shell.sidebar-collapsed .new-chat{ padding:8px!important; justify-content:center; margin:0 0 2px; }
 @media(min-width:960px) { .molecule-card{ margin:6px 0 20px 24px; width:min(43%,330px); } }
 @media(max-width:1050px) { .sidebar{ width:224px; min-width:224px; }.topbar{ padding-inline:16px; }.composer-area{ padding-inline:24px; }.messages{ padding-inline:25px; } }
-@media(max-width:720px) { .sidebar{ width:62px; min-width:62px; padding:22px 9px; }.brand{ padding:0 7px; }.welcome h1{ font-size:28px; }.welcome>p{ font-size:12px; }.composer-area{ padding-inline:16px; }.composer{ padding:15px; }.composer textarea{ font-size:15px; }.suggestions{ flex-wrap:wrap; gap:7px; }.suggestions>button{ font-size:11px!important; }.conversation-title{ display:none; }.settings-trigger{ max-width:46%!important; font-size:13px!important; }.messages{ padding:24px 16px; }.markdown,.message.user .user-text{ font-size:15px; }.message{ gap:10px; }.composer-hint{ font-size:10px; } }
+@media(max-width:720px) { .sidebar{ width:62px; min-width:62px; padding:22px 9px; }.brand{ padding:0 7px; }.welcome h1{ font-size:28px; }.welcome>p{ font-size:12px; }.composer-area{ padding-inline:16px; }.composer{ padding:15px; }.composer textarea{ font-size:15px; }.conversation-title{ display:none; }.settings-trigger{ max-width:46%!important; font-size:13px!important; }.messages{ padding:24px 16px; }.markdown,.message.user .user-text{ font-size:15px; }.message{ gap:10px; }.composer-hint{ font-size:10px; } }
 @media(prefers-reduced-motion:reduce) { button{ transition:none; } }
 .answer-style{ width:auto; max-width:190px; font-size:12px; color:#c3d1c8; background:transparent; border:0; padding:7px 8px; border-radius:8px; outline-color:#9aefae; color-scheme:dark; }
 .answer-style:hover{ background:#ffffff06; }.answer-style option{ background:#142019; color:#e1e9e4; }
@@ -167,7 +163,7 @@ button{ transition:color 120ms ease,background-color 120ms ease,border-color 120
 :root .app-shell .connection-tabs button[aria-selected=true],.connection-tabs button[aria-selected=true]{ background:#9be9b71f!important; color:#e3eee7; }
 .connection-tabs span{ font-size:10px; opacity:.6; margin-left:0; }
 /* Chat actions menu floats above the scrolling list and the sidebar footer. */
-.chat-menu.floating{ position:fixed; right:auto; top:auto; z-index:9000; width:190px; min-width:190px;  }
+.chat-menu.floating{ position:fixed; right:auto; top:auto; z-index:9000; width:190px; min-width:190px; backdrop-filter:blur(18px); }
 
 /* Brand: the logo's bolt gradient is the single accent for the wordmark and hero. */
 :root{ --brand-1:#94ffc0; --brand-2:#65f5a2; --brand-3:#13a77e; --brand-gradient:linear-gradient(120deg,var(--brand-1) 0%,var(--brand-2) 48%,var(--brand-3) 100%); }
@@ -225,7 +221,7 @@ input,textarea,[contenteditable],.markdown,.user-text,.notice,.clarification p,.
   -webkit-mask-image:linear-gradient(to right,#000 0 4px,transparent 22px calc(100% - 22px),#000 calc(100% - 4px)),linear-gradient(to bottom,#000 0 4px,transparent 22px calc(100% - 22px),#000 calc(100% - 4px));
   mask-image:linear-gradient(to right,#000 0 4px,transparent 22px calc(100% - 22px),#000 calc(100% - 4px)),linear-gradient(to bottom,#000 0 4px,transparent 22px calc(100% - 22px),#000 calc(100% - 4px)); mask-composite:add; }
 /* Matte frosted composer: heavier blur, no refraction. */
-
+:root .app-shell .composer{ backdrop-filter:blur(28px) saturate(1.2); -webkit-backdrop-filter:blur(28px) saturate(1.2); }
 /* Inside a lens, the cloned light layer is brighter so the bending is visible at the rim. */
 .lqg-lens .glass-streaks{ opacity:1; background:repeating-linear-gradient(115deg,transparent 0 46px,#ffffff59 46px 49px,transparent 49px 92px,#9aefae40 92px 94px,transparent 94px 140px); }
 .lqg-lens .glass-light{ opacity:1; filter:blur(18px); }
@@ -284,8 +280,9 @@ input,textarea,[contenteditable],.markdown,.user-text,.notice,.clarification p,.
 .appearance-panel::after{ padding:1px!important; opacity:.75; }
 .preference-level button{ white-space:nowrap; }
 .preference-level>span,.preference-glass>span{ white-space:nowrap; }
-
-
+/* Glass surfaces blur what's behind them more as background opacity rises (8–32 px). */
+:root:not([data-glass=off]) .sidebar,:root:not([data-glass=off]) .composer,:root:not([data-glass=off]) .settings,:root:not([data-glass=off]) .utility-dialog,:root:not([data-glass=off]) .structure-popover,:root:not([data-glass=off]) .chat-menu{
+  -webkit-backdrop-filter:blur(var(--glass-blur,20px)) saturate(1.25)!important; backdrop-filter:blur(var(--glass-blur,20px)) saturate(1.25)!important; }
 .answer-status{ margin:4px 0 10px; font-size:13px; color:#a9c0b2; }
 .smiles-explorer-status::before,.structure-loading::before{ content:''; display:inline-block; width:12px; height:12px; margin-right:9px; vertical-align:-2px; border:1.5px solid #9aefae30; border-top-color:#9aefae; border-radius:50%; animation:loading-turn .9s linear infinite; }
 @keyframes loading-turn{ to { transform:rotate(360deg); } }
@@ -307,8 +304,8 @@ dialog[open]::backdrop{ animation:fade-in .28s ease-out both; }
 .welcome>*:nth-child(2){ animation-delay:.06s; } .welcome>*:nth-child(3){ animation-delay:.12s; } .welcome>*:nth-child(n+4){ animation-delay:.18s; }
 
 /* Gentle hover and press feedback. */
-.suggestions>button,.service-card,.level-option,.history-item,.toggle-switch,.reaction-card,.mechanism-step{ transition:transform .18s var(--ease-out),border-color .18s,background-color .18s,box-shadow .18s; }
-.suggestions>button:hover,.service-card:hover,.level-option:hover{ transform:translateY(-1px); }
+.service-card,.level-option,.history-item,.toggle-switch,.reaction-card,.mechanism-step{ transition:transform .18s var(--ease-out),border-color .18s,background-color .18s,box-shadow .18s; }
+.service-card:hover,.level-option:hover{ transform:translateY(-1px); }
 .send-button{ transition:transform .14s var(--ease-out),background .16s,box-shadow .16s; }
 .send-button:not(:disabled):hover{ box-shadow:0 0 0 4px #65f5a21f,0 6px 18px #65f5a233; }
 button:not(:disabled):active{ transform:scale(.97); }
@@ -317,7 +314,7 @@ button:not(:disabled):active{ transform:scale(.97); }
 @media(prefers-reduced-motion:reduce){
   .atom-loader,.atom-loader::before,.generating-text,.answer-skeleton span,.message,.answer-flow>*,dialog[open],dialog[open]::backdrop,.chat-menu.floating,.appearance-panel,.welcome>*,.hero-word-inner{ animation:none!important; }
   .generating-text{ color:#a9c0b2; }
-  .suggestions>button:hover,.service-card:hover,.level-option:hover,button:not(:disabled):active{ transform:none; }
+  .service-card:hover,.level-option:hover,button:not(:disabled):active{ transform:none; }
 }
 /* Predictive follow-ups under the latest answer. */
 .follow-ups{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:14px 0 4px; animation:rise .5s var(--ease-out) .15s both; }
@@ -374,7 +371,7 @@ button:not(:disabled):active{ transform:scale(.97); }
 :root .app-shell .slash-menu .slash-command::after{ display:none!important; }
 :root .app-shell .slash-menu .slash-command b{ min-width:118px; font-weight:600; }
 :root .app-shell .slash-menu .slash-command:hover,:root .app-shell .slash-menu .slash-command:focus-visible{ background:#ffffff0d!important; }
-:root .app-shell .slash-menu{ background:var(--window)!important;   box-shadow:0 12px 40px #0008; }
+:root .app-shell .slash-menu{ background:#181a19!important; backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px); box-shadow:0 12px 40px #0008; }
 /* Settings window: section list on the left, the chosen section's settings on the right. */
 .settings-window{ width:min(680px,92vw); max-height:min(560px,88vh); }
 .settings-layout{ display:flex; gap:18px; min-height:340px; }
@@ -433,9 +430,9 @@ button:not(:disabled):active{ transform:scale(.97); }
    backdrop blur, so a popup reads as part of the app rather than a separate theme. */
 :root .app-shell .utility-dialog,:root .app-shell .settings,.utility-dialog,.settings{
   background:var(--window)!important; border:1px solid var(--line-accent)!important; border-radius:var(--radius-window)!important;
-  box-shadow:0 16px 48px #0009!important;   }
+  box-shadow:0 16px 48px #0009!important; backdrop-filter:none!important; -webkit-backdrop-filter:none!important; }
 .utility-dialog::after,.settings::after{ display:none!important; }
-.utility-dialog::backdrop,.settings::backdrop{ background:var(--scrim)!important;   }
+.utility-dialog::backdrop,.settings::backdrop{ background:#000a!important; backdrop-filter:none!important; -webkit-backdrop-filter:none!important; }
 .utility-dialog h2,.settings h2{ font-size:var(--fs-title)!important; font-weight:600; letter-spacing:-.2px; color:#eceeed; }
 :root .app-shell .utility-dialog .icon-action,:root .app-shell .settings-header>button{ color:#9aa09d; border-radius:8px; }
 :root .app-shell .utility-dialog .icon-action:hover,:root .app-shell .settings-header>button:hover{ color:#eceeed; background:#ffffff0d!important; }
@@ -509,12 +506,13 @@ main:not(:has(.welcome)) .composer-area::before{content:'';position:absolute;top
 .composer-area.composer-compact .composer{padding:11px 18px;border-radius:24px}
 .composer-area.composer-compact .composer textarea{height:24px!important;min-height:24px;max-height:24px;overflow:auto;line-height:24px}
 .composer-area.composer-compact .composer-footer{max-height:0;opacity:0;margin-top:0;visibility:hidden}
-.composer-area.composer-compact .composer-caption,.composer-area.composer-compact .suggestions{display:none}
+.composer-area.composer-compact .composer-caption{display:none}
 @media(prefers-reduced-motion:reduce){.composer-area .composer,.composer-area .composer textarea,.composer-area .composer-footer{transition:none}}
 
 :root .app-shell .jump{opacity:.25;transition:opacity .12s ease}
 :root .app-shell .jump:hover,:root .app-shell .jump:focus-visible{opacity:1}
 /* Limit expensive backdrop sampling to a small fixed blur radius. */
+:root .app-shell .composer{backdrop-filter:blur(12px) saturate(1.1);-webkit-backdrop-filter:blur(12px) saturate(1.1)}
 
 /* Keep the original arrow legible; dim only the idle button's circle. */
 :root .app-shell .send-button{position:relative;isolation:isolate;background:transparent!important;box-shadow:none!important;color:#102719!important;opacity:1!important}
@@ -714,7 +712,7 @@ html.mac .sidebar{padding-top:58px}
 .chat-scrollbar.awake,.chat-scrollbar:hover,.chat-scrollbar:has(:focus-visible){opacity:.75}
 
 /* A soft green mist around the chatbox, in glass and plain modes alike, lifts it off the answer behind. */
-
+:root .app-shell .composer-area .composer,:root[data-glass] .app-shell .composer-area .composer{box-shadow:inset 0 1px 0 #ffffff33,inset 0 -1px 0 #00000059,0 0 0 1px #00000026,0 0 34px 10px #0b2a1c8c,0 0 80px 26px #0d3a2640,0 18px 50px #00000059!important}
 
 /* macOS collapsed sidebar: wide enough that the traffic lights sit inside it, centred above the icons. */
 html.mac .app-shell.sidebar-collapsed .sidebar{width:92px;min-width:92px;padding-left:24px;padding-right:24px}
@@ -767,8 +765,9 @@ main:not(:has(.welcome)) .composer-area.composer-floating.composer-compact .comp
 .send-stack{position:static}
 
 /* Glass scrollbar thumb: blurred backdrop, light rim and a soft top sheen, like the app's other glass. */
-.chat-scrollbar-thumb{background:linear-gradient(180deg,#ffffff2e,#b8f2c914 45%,#b8f2c90a)!important;border:1px solid #e6fff066;box-shadow:inset 0 1px 0 #ffffff59,inset 0 -1px 0 #0000004d,0 2px 8px #0006}
+.chat-scrollbar-thumb{background:linear-gradient(180deg,#ffffff2e,#b8f2c914 45%,#b8f2c90a)!important;-webkit-backdrop-filter:blur(8px) saturate(1.4);backdrop-filter:blur(8px) saturate(1.4);border:1px solid #e6fff066;box-shadow:inset 0 1px 0 #ffffff59,inset 0 -1px 0 #0000004d,0 2px 8px #0006}
 .chat-scrollbar-track:hover .chat-scrollbar-thumb,.chat-scrollbar-thumb:active{background:linear-gradient(180deg,#ffffff40,#b8f2c922 45%,#b8f2c914)!important;border-color:#e6fff099}
+:root[data-glass=off] .chat-scrollbar-thumb{-webkit-backdrop-filter:none;backdrop-filter:none}
 
 /* References hover box: the same height, corner radius and fill as the reply/copy/retry buttons, no edge. */
 :root .app-shell .answer-actions .answer-references{height:32px;min-height:32px;padding:0 10px!important;border:0!important;border-radius:9px!important;display:inline-flex;align-items:center}
@@ -782,7 +781,7 @@ main:not(:has(.welcome)) .composer-area.composer-floating:not(.composer-compact)
 @media(prefers-reduced-motion:reduce){main:not(:has(.welcome)) .composer-area.composer-floating .composer{transition:none;animation:none}}
 
 /* The chatbox is special: docked, it keeps its glass (blur and rim) even with glass effects turned off. */
-
+:root[data-glass=off] .composer-area:not(.composer-floating) .composer{-webkit-backdrop-filter:blur(var(--glass-blur,20px)) saturate(1.25)!important;backdrop-filter:blur(var(--glass-blur,20px)) saturate(1.25)!important}
 :root[data-glass=off] .composer-area:not(.composer-floating) .composer::after{display:block}
 /* With glass off the green backdrop scene is hidden, so the docked chatbox carries its own green tint. */
 :root[data-glass=off] .composer-area:not(.composer-floating) .composer{background:linear-gradient(125deg,#0a1f16e6,#0f3a26d9 60%,#145b3acc)!important}
@@ -802,7 +801,7 @@ main:not(:has(.welcome)) .composer-area.composer-floating:not(.composer-compact)
 :root .app-shell .composer :is(button,select):focus-visible{outline-offset:-1px!important;animation:focus-ease-in .18s ease-out}
 @keyframes focus-ease-in{from{outline-offset:2px;outline-color:#9aefae00}}
 /* Mist around the chatbox, 25% fainter. */
-
+:root .app-shell .composer-area .composer,:root[data-glass] .app-shell .composer-area .composer{box-shadow:inset 0 1px 0 #ffffff33,inset 0 -1px 0 #00000059,0 0 0 1px #00000026,0 0 34px 10px #0b2a1c69,0 0 80px 26px #0d3a2630,0 18px 50px #00000059!important}
 /* The green gathers in the top-right corner and fades to dark glass across the box. */
 :root .app-shell .composer-area:not(.composer-floating):not(.composer-reply) .composer{background:radial-gradient(130% 160% at 100% 0%,#1a5539b0 0%,#123a29a8 28%,#0d1c16b8 62%,#0b1210c2 100%)!important}
 :root[data-glass=off] .app-shell .composer-area:not(.composer-floating):not(.composer-reply) .composer{background:radial-gradient(130% 160% at 100% 0%,#1a5539e6 0%,#123a29e6 28%,#0d1c16ed 62%,#0b1210f2 100%)!important}
@@ -1054,9 +1053,9 @@ textarea::selection,input::selection{background:#2f8f5cb3;color:#ffffff}
   display:inline-flex!important;align-items:center!important;gap:12px!important;
   width:fit-content!important;max-width:min(460px,calc(100vw - 32px))!important;
   padding:10px 14px 10px 16px!important;border-radius:999px!important;
-  background:var(--glass-float)!important;border:1px solid #ffffff1f!important;
+  background:rgba(16,22,19,.9)!important;border:1px solid #ffffff1f!important;
   box-shadow:0 12px 32px #00000070,inset 0 1px #ffffff10!important;
-  
+  backdrop-filter:blur(16px)!important;-webkit-backdrop-filter:blur(16px)!important;
   color:#e6f0ea!important;font-size:13px!important;line-height:1.35!important;
 }
 :root .app-shell .toast button{
@@ -1093,17 +1092,15 @@ main:has(.welcome) .topbar{position:sticky;top:0;flex:none;z-index:10}
 main:has(.welcome) .conversation-scroll{flex:none;margin-top:auto;z-index:2}
 main:has(.welcome) .composer-area{flex:none;margin-bottom:0;padding-bottom:20px;z-index:4}
 main:has(.welcome) .composer-area:has(.slash-menu){z-index:20}
-:root .app-shell main:has(.welcome) .suggestions{margin-top:14px}
 .welcome{padding-top:10px;padding-bottom:22px}
 .welcome .hero-mark{width:58px;height:62px;margin-bottom:16px}
 /* Scrolled content must not show through the see-through header. */
-@container scroll-state(scrollable:top){main:has(.welcome) .topbar{background:var(--glass-float);box-shadow:var(--glass-edge);-webkit-backdrop-filter:var(--glass-shell-filter);backdrop-filter:var(--glass-shell-filter);}}
+@container scroll-state(scrollable:top){main:has(.welcome) .topbar{background:#0a110dd9;backdrop-filter:blur(14px)}}
 @media(max-height:760px){
   .welcome{padding-top:0;padding-bottom:14px}
   .welcome .hero-mark{width:42px;height:45px;margin-bottom:8px}
   .welcome h1{font-size:28px;margin-bottom:5px}
   main:has(.welcome) .composer-area{padding-bottom:14px}
-  :root .app-shell main:has(.welcome) .suggestions{margin-top:8px}
 }
 @media(max-height:680px){
   main:has(.welcome) .topbar{height:52px;min-height:52px}
@@ -1122,22 +1119,10 @@ main:has(.welcome) .composer-area:has(.slash-menu){z-index:20}
 :root .app-shell .topbar .study-from-chat{width:auto;padding:0 12px;gap:7px;font-size:12px;white-space:nowrap}
 @media(max-width:900px){.study-from-chat span{display:none}}
 
-/* Shell and floating tools share the transparency preferences. */
-:root .app-shell :is(.sidebar,.composer){
-  -webkit-backdrop-filter:var(--glass-shell-filter);
-  backdrop-filter:var(--glass-shell-filter);
-  box-shadow:var(--glass-edge);
-}
-:root .app-shell .composer-area .composer{box-shadow:var(--glass-edge),0 12px 36px #0005!important}
-:root :is(.composer,.structure-popover,.chat-menu,.appearance-panel)::after{display:none!important}
-:root :is(.chat-menu,.structure-popover,.structure-zoom-tools,.slash-menu,.toast){
-  background:var(--glass-float)!important;
-  border:1px solid var(--line)!important;
-  border-radius:var(--radius-row)!important;
-  -webkit-backdrop-filter:var(--glass-float-filter);
-  backdrop-filter:var(--glass-float-filter);
-}
-:root :is(dialog,.settings) :is(.chat-menu,.structure-popover,.structure-zoom-tools,.slash-menu,.toast){
-  --glass-float-filter:none;--glass-float:var(--window);
-}
-:root[data-glass=off] :is(.lqg-lens,.lqg-glass){display:none!important}
+/* Sign-in: the general button rules strip dialog buttons, so its main button and text links say how they look. */
+:root .app-shell .sign-in-dialog .sign-in-pill-primary{min-height:44px;height:44px;padding:0 18px!important;border:1px solid var(--line-accent)!important;border-radius:var(--radius-pill)!important;background:linear-gradient(180deg,var(--btn-top),var(--btn-bottom))!important;color:#fff!important}
+:root .app-shell .sign-in-dialog .sign-in-pill-primary:hover:not(:disabled){filter:brightness(1.08)}
+:root .app-shell .sign-in-dialog :is(.sign-in-switch,.sign-in-legal) button{display:inline;min-height:0;padding:0!important;color:var(--accent)!important;font:inherit;font-weight:500}
+:root .app-shell .sign-in-dialog .level-intro{margin-bottom:16px}
+:root .app-shell .sign-in-dialog .sign-in-divider{margin:12px 0}
+:root .app-shell .utility-dialog.sign-in-dialog{max-height:calc(100vh - 32px);padding:28px 28px 20px!important}

@@ -139,7 +139,7 @@ export default function NamingQuiz({active, initialTopic, request=studyRequest, 
 
   const all = {id:'all',label:'All Groups',count:groups?.reduce((sum,g)=>sum+g.count,0)};
   return <div className="study-review naming" ref={root} hidden={!active}>
-    <header className="study-header"><h3>IUPAC Quiz</h3></header>
+    <header className="study-header"><h3>Diagram Quiz</h3></header>
     {error && <div role="alert">{error}</div>}
     {expired ? <button data-focus className="study-primary" disabled={busy} onClick={start}>Start a New Quiz</button>
     : !groups?.length ? error || groups ?

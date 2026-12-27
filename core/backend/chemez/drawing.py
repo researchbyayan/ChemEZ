@@ -19,7 +19,7 @@ def prompt(question, blocks):
             'Reply with JSON only: {"draw": "keep" | "none" | "molecules" | "resonance", "molecules": [{"name": "...", "smiles": "..."}]}\n'
             '- keep: the listed diagrams fit what the answer says.\n'
             '- none: nothing to draw (greeting, small talk, not about a specific chemical species, or a pure calculation).\n'
-            '- molecules: draw only the species the answer is about, e.g. just the major resonance contributor, or the two compounds compared. Give each one\'s SMILES with charges.\n'
+            '- molecules: draw only the species the answer is about, e.g. just the major resonance contributor, or the two compounds compared. Give each one\'s SMILES with charges. Never give the same structure twice, and never stand a small molecule in for a network solid, alloy or polymer (graphene, diamond, quartz, nylon): choose "none" instead and let the words describe it.\n'
             '- resonance: the answer explains delocalisation across several contributors; give the species in "molecules".')
 
 
@@ -38,17 +38,33 @@ def parse(text):
     return {'draw': data['draw'], 'molecules': molecules}
 
 
-def wanted(decision):
+# A reaction or mechanism shows a change; separate cards of the same species cannot. Narrowing
+# a resonance series to its major contributor is intentional, so resonance is not listed here.
+SCHEMES = ('reaction', 'mechanism')
+
+
+def wanted(decision, blocks=()):
     """Blocks for ChemEZ to draw for a decision, or None when the current diagrams stay."""
     if not decision or decision['draw'] == 'keep':
+        return None
+    if decision['draw'] == 'molecules' and any(b.get('type') in SCHEMES for b in blocks):
         return None
     if decision['draw'] == 'none':
         return []
     if decision['draw'] == 'resonance':
         first = decision['molecules'][0]
-        return [{'type': 'resonance', 'caption': f'Resonance in {first.get("name") or "the species"}', 'hybrid': True,
+        from .chemistry import plain_compound_name
+        name = plain_compound_name(first.get('name'))
+        return [{'type': 'resonance', 'caption': f'Resonance in {name or "the species"}', 'hybrid': True,
                  'contributors': [{'smiles': first['smiles'], 'label': first.get('name', '')}]}]
-    return [{'type': 'molecule', 'smiles': m['smiles'], 'label': (m.get('name') or '')[:1].upper() + (m.get('name') or '')[1:]} for m in decision['molecules']]
+    drawn, seen = [], set()
+    for m in decision['molecules']:
+        if m['smiles'] in seen:
+            continue  # the same structure twice teaches nothing, whatever the two labels say
+        seen.add(m['smiles'])
+        name = m.get('name') or ''
+        drawn.append({'type': 'molecule', 'smiles': m['smiles'], 'label': name[:1].upper() + name[1:]})
+    return drawn
 
 
 def apply(blocks, drawn):

@@ -28,9 +28,9 @@ const given=async(page:Page)=>JSON.parse(await page.locator('#study-stand-in').t
 
 test('each home card opens its part of Study',async({page})=>{
   await openHome(page);
-  await expect(cards(page).locator('b')).toHaveText(['Flashcards','Quizzes','IUPAC Quiz','Guide Me','Progress']);
+  await expect(cards(page).locator('b')).toHaveText(['Flashcards','Quizzes','Diagram Quiz','Guide Me']);
   let last=0;
-  for(const [name,want] of [['Flashcards',{tab:'practice',section:'flashcards'}],['Quizzes',{tab:'practice',section:'quizzes'}],['IUPAC Quiz',{tab:'practice',section:'naming'}],['Guide Me',{tab:'guide'}],['Progress',{tab:'progress'}]] as const){
+  for(const [name,want] of [['Flashcards',{tab:'practice',section:'flashcards'}],['Quizzes',{tab:'practice',section:'quizzes'}],['Diagram Quiz',{tab:'practice',section:'naming'}],['Guide Me',{tab:'guide'}]] as const){
     await cards(page).filter({hasText:name}).first().click();
     await expect.poll(()=>given(page)).toMatchObject({...want,mode:'review',topic:'',conversationId:null,connected:true,busy:false,level:'undergraduate'});
     const {launchKey}=await given(page);expect(launchKey).toBeGreaterThan(last);last=launchKey;
@@ -81,20 +81,21 @@ test('the card pictures stop for Reduce Motion and while Study covers them',asyn
   await expect(page.locator('.is-naming .home-right text')).toHaveText('2-methylbutane');
   await expect(page.locator('.home-picture.is-naming')).toHaveCSS('background-image',/linear-gradient/);
   // At rest every picture shows its finished state.
-  for(const part of ['.is-quizzes .home-right','.is-naming .home-right','.home-step.s3','.home-dot-lit.d3','.home-bar.b1'])await expect(page.locator(part)).toHaveCSS('opacity','1');
+  for(const part of ['.is-quizzes .home-right','.is-naming .home-right','.home-step.s3','.home-dot-lit.d3'])await expect(page.locator(part)).toHaveCSS('opacity','1');
   await page.screenshot({path:'test-results/home-reduced-motion.png'});
 });
 
 test('cards are reached and opened from the keyboard with a visible focus ring',async({page})=>{
   await openHome(page);
-  await page.locator('.suggestions button').last().focus();
-  for(const name of ['Flashcards','Quizzes','IUPAC Quiz','Guide Me','Progress']){
-    await page.keyboard.press('Tab');
+  // The cards are the last stop in the tab order, so start on the first one and walk along.
+  await cards(page).first().focus();
+  for(const [index,name] of ['Flashcards','Quizzes','Diagram Quiz','Guide Me'].entries()){
+    if(index)await page.keyboard.press('Tab');
     const card=cards(page).filter({has:page.locator('b',{hasText:name})});
     await expect(card).toBeFocused();await expect(card).toHaveCSS('outline-style','solid');
   }
   await page.keyboard.press('Enter');
-  await expect.poll(async()=>(await given(page)).tab).toBe('progress');
+  await expect.poll(async()=>(await given(page)).tab).toBe('guide');
 });
 
 for(const [width,height] of [[1320,880],[1024,700],[840,620],[760,620]])for(const floating of [false,true])test(`home fits a ${width}x${height} window${floating?' with the floating chatbox':''}`,async({page})=>{
@@ -104,7 +105,7 @@ for(const [width,height] of [[1320,880],[1024,700],[840,620],[760,620]])for(cons
   await expect(page.locator('.home-connect')).toBeVisible();
   const layout=()=>page.evaluate(()=>{
     const main=document.querySelector('main')!,box=(selector:string)=>Array.from(document.querySelectorAll(selector)).map(node=>{const r=node.getBoundingClientRect();return {selector,left:r.left,right:r.right,top:r.top,bottom:r.bottom};});
-    return {boxes:['.topbar','.welcome h1','.welcome>p','.composer','.composer-caption','.suggestions','.home-connect','.home-cards'].flatMap(box),cards:box('.home-card'),spare:main.scrollHeight-main.clientHeight,wide:main.scrollWidth-main.clientWidth,
+    return {boxes:['.topbar','.welcome h1','.welcome>p','.composer','.composer-caption','.home-connect','.home-cards'].flatMap(box),cards:box('.home-card'),spare:main.scrollHeight-main.clientHeight,wide:main.scrollWidth-main.clientWidth,
       clipped:Array.from(document.querySelectorAll('.home-text>*')).filter(node=>node.scrollWidth>node.clientWidth+1).length,left:main.getBoundingClientRect().left};
   });
   await page.waitForTimeout(900);
@@ -118,14 +119,14 @@ for(const [width,height] of [[1320,880],[1024,700],[840,620],[760,620]])for(cons
   expect((await layout()).cards).toEqual(before.cards);
   await page.locator('#question').fill('Draw\na\nlong\nquestion\nhere');
   const after=await layout();
-  expect(after.boxes.find(item=>item.selector==='.home-cards')!.top).toBeGreaterThanOrEqual(after.boxes.find(item=>item.selector==='.suggestions')!.bottom-1);
+  expect(after.boxes.find(item=>item.selector==='.home-cards')!.top).toBeGreaterThanOrEqual(after.boxes.find(item=>item.selector==='.composer-caption')!.bottom-1);
 });
 
 test('the cards open the real Study window on the right tab',async({page})=>{
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
   await openHome(page,{standInStudy:false,connected:false});
   const study=page.getByRole('dialog',{name:'Study'});
-  for(const [name,tab] of [['Flashcards','Practice'],['Quizzes','Practice'],['IUPAC Quiz','Practice'],['Guide Me','Guide Me'],['Progress','Progress']]){
+  for(const [name,tab] of [['Flashcards','Practice'],['Quizzes','Practice'],['Diagram Quiz','Practice'],['Guide Me','Guide Me']]){
     const card=cards(page).filter({has:page.locator('b',{hasText:name})});
     await card.click();
     await expect(study.getByRole('tab',{name:tab,exact:true})).toHaveAttribute('aria-selected','true');

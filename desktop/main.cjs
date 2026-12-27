@@ -440,19 +440,28 @@ const cancellablePublikUI={...publikUI,show:async(s,signal)=>{
   if(buttons[response].action==='cancel')throw Object.assign(new Error('Publik sign-in was cancelled.'),{code:'CANCELLED'});
   return buttons[response].action;
 }};
-// When the person has no model set up yet and publik is their choice, connect publik's OpenAI-compatible API.
-async function connectPublikIfUnset() {
-  const provider=publik.resolveProvider(null);
-  if(provider.kind!=='publik')return;
+// The way someone signs in decides their AI: Publik accounts use Publik, everyone else uses their own service.
+async function matchServiceToSignIn(method) {
   const state=await (await callBackend('GET','/config')).json();
-  if(state.ready??state.has_key)return;
+  const onPublik=isPublik(state.config?.endpoint);
+  if(method!=='publik'){
+    if(!onPublik)return;
+    await callBackend('DELETE','/credentials');
+    await callBackend('PUT','/config',{provider:'gemini',endpoint:'',model:'gemini-3.5-flash-lite'});
+    return;
+  }
+  publik.setChoice('publik');
+  const provider=publik.resolveProvider(null);
+  // Their chosen Publik model is kept.
+  if(provider.kind!=='publik'||(onPublik&&(state.ready??state.has_key)))return;
   await callBackend('PUT','/config',{provider:'compatible',endpoint:provider.baseURL,model:publik.MODELS.balanced,api_key:provider.apiKey});
 }
 // Sign-in: the first screen offers Google (then the person's own key) or publik (then no key).
 // Only the chosen method is kept on this computer; Google sign-in needs the ChemEZ account service (not set up yet).
 const accountFile=()=>path.join(app.getPath('userData'),'account.json');
 // Everything kept per person on this computer; the backend's one key store is switched between accounts.
-const accountData=require('./account-data.cjs').createAccountData({userData:app.getPath('userData'),callBackend:(...args)=>callBackend(...args)});
+const {createAccountData,isPublik}=require('./account-data.cjs');
+const accountData=createAccountData({userData:app.getPath('userData'),callBackend:(...args)=>callBackend(...args)});
 let accountSubject=null; // whose chats, profile and keys are in use
 const readProfile=()=>accountData.readProfile(accountSubject);
 function readAccount(){try{const value=JSON.parse(require('node:fs').readFileSync(accountFile(),'utf8'));return ['google','email','publik'].includes(value?.method)?value:null;}catch{return null;}}
@@ -741,12 +750,7 @@ ipcMain.handle('chemez:sign-in', async (event, method, credentials) => {
     clearTimeout(refreshTimer);
     googleIdentity=identity;accountSubject=historyPayload.subject||null;sessionExpired=false;signInOffline=false;
     if(accountSubject)await accountData.switchKeys(accountSubject);
-    if(method==='publik'){
-      // No key of their own on this computer: Publik's AI is what they signed in for.
-      const state=await (await callBackend('GET','/config')).json();
-      if(!(state.ready??state.has_key))publik.setChoice('publik');
-      await connectPublikIfUnset();
-    }
+    await matchServiceToSignIn(method);
     if(identity)await writeSession(identity);else await clearSession();
     await writeAccount({method,subject:accountSubject});
     scheduleRefresh();
@@ -772,6 +776,7 @@ async function restoreSession(){
   try{
     await setHistorySession({subject:identity.subject,token:identity.token});
     await accountData.switchKeys(identity.subject);
+    await matchServiceToSignIn('google');
     googleIdentity=identity;accountSubject=identity.subject;
     scheduleRefresh();
   }catch{sessionExpired=true;}
@@ -796,7 +801,7 @@ else {
       gate=gate.then(()=>publik.ensureSignedIn(publikUI)).then(async publikSession=>{
         const session=publikHistorySession(publikSession);
         if(session){await setHistorySession(session);await accountData.switchKeys(session.subject);accountSubject=session.subject;}
-        await connectPublikIfUnset();
+        await matchServiceToSignIn('publik');
       }).catch(()=>{});
     }else if(!skipGate&&(savedMethod==='google'||savedMethod==='email'))gate=gate.then(restoreSession);
     else gate=Promise.resolve();

@@ -26,7 +26,17 @@ function formula(token:string,charge:string|undefined){
 }
 // "Cr2O7^2-", "CH3COO^-": a caret charge after a whole formula. Single symbols ("Br^-") are left to SUP.
 const CARET=/(?<![\w$\\{])(\d{1,3})?((?:[A-Z][a-z]?\d*){2,8}|[A-Z][a-z]?\d+)\^(?:\{(\d*[+\-−])\}|(\d*[+\-−])(?![\w]))/g;
+// Models mismatch LaTeX delimiters ("\\[E=1.16\\ V\\)") and wrap maths that is already maths
+// ("\\($\\ce{CH3COOH -> CH3COO^-}$\\)"). KaTeX then shows a red error instead of the equation,
+// so the line a learner most needs is the one that fails to render. Both are repaired here.
+const WRAPPED=/\\([[(])\s*(\$[^$]+\$)\s*\\[\])]/g;
+const MISMATCHED=/\\\[([\s\S]{1,400}?)\\\)|\\\(([\s\S]{1,400}?)\\\]/g;
+export function mathDelimiters(text:string){
+  return text.replace(WRAPPED,(_m,_open,inner)=>inner)
+    .replace(MISMATCHED,(_m,display,inline)=>display===undefined?`\\(${inline}\\)`:`\\[${display}\\]`);
+}
 export function chemScripts(text:string){
+  text=mathDelimiters(text);
   text=text.replace(MECHANISM,'S_N$1');
   text=text.split(PROTECTED).map((part,index)=>index%2?part:part.replace(CARET,(whole,count,token,braced,bare)=>{const math=formula(token,'^'+(braced||bare));return math?(count||'')+math:whole;})).join('');
   return text.split(PROTECTED).map((part,index)=>index%2?part:part

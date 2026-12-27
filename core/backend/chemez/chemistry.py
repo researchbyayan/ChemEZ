@@ -767,6 +767,18 @@ def resonance_series(smiles, most=4):
     return series
 
 
+# "Acetate ion resonance structure 1" names the acetate ion. Without this the caption built
+# from such a label read "Resonance in acetate ion resonance structure 1".
+_FORM_TAIL = re.compile(r'[\s,-]*(?:resonance\s*)?(?:contributor|form|structure)s?\s*(?:no\.?\s*)?\d*$', re.I)
+_TRAILING_RESONANCE = re.compile(r'[\s,-]*resonance$', re.I)
+
+
+def plain_compound_name(label):
+    """The compound a contributor label names, without its "resonance structure 2" tail."""
+    name = _FORM_TAIL.sub('', str(label or '')).strip()
+    return _TRAILING_RESONANCE.sub('', name).strip()
+
+
 def expand_resonance(item, generate=False):
     """Resonance blocks ChemEZ can draw from what the model gave: one block per compound
     (a "benzene vs toluene" block becomes two), and contributors generated from the compound
@@ -812,7 +824,7 @@ def expand_resonance(item, generate=False):
     blocks = []
     for group in groups:
         first = group[0][0]
-        name = re.sub(r'\s*(?:contributor|form|structure)\s*\d*$', '', first.get('label') or '', flags=re.I).strip()
+        name = plain_compound_name(first.get('label'))
         unique = list(dict.fromkeys(c['smiles'].strip() for c, _ in group))
         contributors = [{'smiles': c['smiles'], 'label': c.get('label', ''), 'arrows': c.get('arrows', [])} for c, _ in group] if len(unique) >= 2 and not generate else None
         if contributors is None:

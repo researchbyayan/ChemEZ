@@ -13,7 +13,7 @@
 :root .app-shell .home-connect button{flex:none;min-height:34px;padding:0 16px;border:1px solid var(--line-accent)!important;border-radius:10px;background:var(--surface-2)!important;font-size:var(--fs-label);font-weight:500;color:var(--text)}
 :root .app-shell .home-connect button:hover{background:var(--accent-soft)!important}
 
-.home-cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.home-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 :root .app-shell .home-card{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:0;min-width:0;padding:8px 8px 12px;border:1px solid var(--line)!important;border-radius:16px;background:var(--home-card)!important;box-shadow:none!important;text-align:left;transition:transform 200ms var(--ease-out),border-color 160ms,background-color 160ms}
 :root .app-shell .home-card:hover{transform:translateY(-2px);border-color:var(--accent)!important;background:var(--home-hover)!important}
 :root .app-shell .home-card:active{transform:none}
@@ -66,21 +66,13 @@
 @keyframes home-lit-2{0%,26%{opacity:.35}32%,94%{opacity:1}100%{opacity:.35}}
 @keyframes home-lit-3{0%,54%{opacity:.35}60%,94%{opacity:1}100%{opacity:.35}}
 
-.home-picture .home-topic{font-size:10.5px;font-weight:500}
-.home-track-bar{fill:var(--line)}
-.home-bar{fill:var(--accent);transform-origin:0 0;animation:home-bar 7s cubic-bezier(.3,.7,.3,1) infinite}
-.home-bar.b2{fill:var(--good);animation-name:home-bar-2}.home-bar.b3{fill:var(--partial);animation-name:home-bar-3}
-@keyframes home-bar{0%,4%{transform:scaleX(.06);opacity:1}26%,92%{transform:none;opacity:1}100%{transform:none;opacity:0}}
-@keyframes home-bar-2{0%,10%{transform:scaleX(.08);opacity:1}32%,92%{transform:none;opacity:1}100%{transform:none;opacity:0}}
-@keyframes home-bar-3{0%,16%{transform:scaleX(.16);opacity:1}36%,92%{transform:none;opacity:1}100%{transform:none;opacity:0}}
 
 .home-start.is-paused .home-picture *{animation-play-state:paused!important}
 
 /* A narrow chat area: two rows, with the picture beside the words. */
 @container (max-width:620px){
-  .home-cards{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
-  :root .app-shell .home-card{grid-column:span 2;flex-direction:row;align-items:center;padding:8px}
-  :root .app-shell .home-card:nth-child(4){grid-column:2/span 2}
+  .home-cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  :root .app-shell .home-card{flex-direction:row;align-items:center;padding:8px}
   .home-picture{width:42%}
   .home-text{padding:0 0 0 8px}
   .home-text small{display:none}

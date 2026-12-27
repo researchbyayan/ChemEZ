@@ -69,7 +69,10 @@ class Provider:
             if self.is_nvidia() and 'nemotron' in model.lower():
                 # NVIDIA's Nemotron models reason silently by default. Measured on Nemotron 3 Ultra, that
                 # delays the first words by ~12 s; direct answers start in ~2 s.
-                body.update(max_tokens=8192, chat_template_kwargs={'enable_thinking':False})
+                # A cut-off answer is discarded whole, so this ceiling is generous on purpose:
+                # 8192 lost cooperative binding and catalytic triads, and 16384 still lost a
+                # long "/versus high-spin vs low-spin" comparison. Short answers do not pay for it.
+                body.update(max_tokens=24576, chat_template_kwargs={'enable_thinking':False})
             if self.is_nvidia() and 'nemotron-3.5-bolt-e4b' in model.lower() and system.startswith(SYSTEM):
                 # NVIDIA documents constrained JSON-schema output for this endpoint.
                 # Instructions alone produced invalid JSON in the live baseline run.

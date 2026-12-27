@@ -38,12 +38,6 @@ const Steps=()=><svg viewBox="0 0 180 120" fill="none">
   {[31,90,149].map((x,index)=><g key={x}><circle cx={x} cy="94" r="9" className="home-dot"/><circle cx={x} cy="94" r="9" className={'home-dot-lit d'+(index+1)}/><text x={x} y="97.6" textAnchor="middle" className={'home-number n'+(index+1)}>{index+1}</text></g>)}
 </svg>;
 
-const TOPICS=[['Acids and bases',118],['Bonding',88],['Kinetics',40]] as const;
-const Bars=()=><svg viewBox="0 0 180 120" fill="none">{TOPICS.map(([topic,width],index)=><g key={topic} transform={`translate(22 ${16+index*32})`}>
-  <text y="9" className="home-topic">{topic}</text><rect y="15" width="136" height="8" rx="4" className="home-track-bar"/>
-  <rect y="15" width={width} height="8" rx="4" className={'home-bar b'+(index+1)}/>
-</g>)}</svg>;
-
 const Naming=()=><svg viewBox="0 0 180 120" fill="none">
   <path className="home-bonds" d="M45 69 75 52 105 69 135 52 M75 52V18"/>
   <g className="home-right">
@@ -55,9 +49,8 @@ const Naming=()=><svg viewBox="0 0 180 120" fill="none">
 const CARDS:{id:string;title:string;about:string;tab:Tab;section?:Section;Picture:()=>React.JSX.Element}[]=[
   {id:'flashcards',title:'Flashcards',about:'Learn any topic and review it on time',tab:'practice',section:'flashcards',Picture:Flashcard},
   {id:'quizzes',title:'Quizzes',about:'Test yourself on any topic',tab:'practice',section:'quizzes',Picture:Quiz},
-  {id:'naming',title:'IUPAC Quiz',about:'Name the structure you see',tab:'practice',section:'naming',Picture:Naming},
+  {id:'naming',title:'Diagram Quiz',about:'Name the structure you see',tab:'practice',section:'naming',Picture:Naming},
   {id:'guide',title:'Guide Me',about:'Work through a problem step by step',tab:'guide',Picture:Steps},
-  {id:'progress',title:'Progress',about:'See which topics need more work',tab:'progress',Picture:Bars},
 ];
 
 /** Study, one click away on the empty home screen. `paused` stops the pictures while a window covers them. */

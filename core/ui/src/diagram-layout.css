@@ -40,7 +40,7 @@
 .diagram { position:relative; }
 :root .app-shell button.scheme-menu-trigger { position:absolute; top:0; right:0; width:28px; height:28px; padding:0!important; background:transparent!important; border:0!important; box-shadow:none!important; opacity:.5; }
 .scheme-menu-trigger:hover,.scheme-menu-trigger:focus-visible { opacity:1!important; }
-.structure-popover { position:fixed; z-index:10000; box-sizing:border-box; width:220px; padding:10px 12px 8px; display:flex; flex-direction:column; gap:3px; border:1px solid #ffffff20; border-radius:12px; background:rgba(15,26,20,.94);  box-shadow:0 10px 26px #0007; color:#e3eee7; font:12px/1.35 var(--font); opacity:.25; transition:opacity 160ms ease-out; animation:structure-menu-in 140ms ease-out; }
+.structure-popover { position:fixed; z-index:10000; box-sizing:border-box; width:220px; padding:10px 12px 8px; display:flex; flex-direction:column; gap:3px; border:1px solid #ffffff20; border-radius:12px; background:rgba(15,26,20,.94); backdrop-filter:blur(18px); box-shadow:0 10px 26px #0007; color:#e3eee7; font:12px/1.35 var(--font); opacity:.25; transition:opacity 160ms ease-out; animation:structure-menu-in 140ms ease-out; }
 .structure-popover:hover,.structure-popover:focus-within { opacity:1; }
 @media(hover:none) { .structure-popover { opacity:1; } }
 .structure-popover strong { font-size:12px; font-weight:500; line-height:1.4; overflow-wrap:anywhere; margin-bottom:5px; }
@@ -158,7 +158,7 @@
 
 .structure-2d-stage{position:relative;margin-bottom:12px}
 .structure-2d-viewport{padding:12px 12px 44px;background:transparent;align-items:safe center}
-.structure-zoom-tools{position:absolute;right:10px;bottom:10px;display:flex;align-items:center;gap:3px;padding:3px;border:1px solid #ffffff15;border-radius:10px;background:#102018c9;}
+.structure-zoom-tools{position:absolute;right:10px;bottom:10px;display:flex;align-items:center;gap:3px;padding:3px;border:1px solid #ffffff15;border-radius:10px;background:#102018c9;backdrop-filter:blur(10px)}
 :root .app-shell .structure-zoom-tools button,.structure-zoom-tools button{min-width:28px;min-height:28px;padding:2px 7px!important;border:0!important;background:transparent!important;box-shadow:none!important;font-size:16px;border-radius:6px}
 .structure-zoom-tools output{min-width:42px;text-align:center;font-size:11px;color:#b7cbbf;font-variant-numeric:tabular-nums}
 :root .app-shell .structure-zoom-tools .zoom-fit,.structure-zoom-tools .zoom-fit{font-size:11px;border-left:1px solid #ffffff12!important;border-radius:0 5px 5px 0;margin-left:2px;padding:3px 9px!important}

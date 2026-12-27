@@ -1,4 +1,4 @@
-"""The IUPAC Quiz: ChemEZ draws a compound and the learner names it.
+"""The Diagram Quiz: ChemEZ draws a compound and the learner names it.
 
 Every structure and name below is written by hand and tested against RDKit and the local compound
 reference, so the quiz needs no AI service and no internet. Drawing runs in the chemistry worker.
@@ -388,7 +388,7 @@ def create_naming_router(get_store: Callable[[], Any], run: Callable[[str, Any],
         total, correct = len(results), sum(1 for result in results if result and result['correct'])
         subject = 'all groups' if quiz['group'] == ALL else quiz['label'].lower()
         record_quiz_result(get_store().db, topic=f'{TOPIC}: {subject}', source='quiz', correct=correct, total=total,
-                           details={'title': 'IUPAC Quiz', 'group': quiz['group']})
+                           details={'title': 'Diagram Quiz', 'group': quiz['group']})
         quiz['done'] = {'total': total, 'correct': correct, 'score': round(correct / total, 4)}
         return quiz['done']
 

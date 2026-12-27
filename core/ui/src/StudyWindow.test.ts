@@ -32,7 +32,7 @@ describe('opening Study', () => {
   it('lands on the place the front page asked for', () => {
     expect(selected(windowHtml({section: 'flashcards'}))).toEqual(['Practice', 'Flashcards']);
     expect(selected(windowHtml({section: 'quizzes'}))).toEqual(['Practice', 'Quizzes']);
-    expect(selected(windowHtml({section: 'naming'}))).toEqual(['Practice', 'IUPAC Quiz']);
+    expect(selected(windowHtml({section: 'naming'}))).toEqual(['Practice', 'Diagram Quiz']);
     expect(selected(windowHtml({tab: 'guide'}))).toEqual(['Guide Me']);
     expect(selected(windowHtml({tab: 'progress'}))).toEqual(['Progress']);
   });
@@ -48,9 +48,9 @@ describe('opening Study', () => {
     }
     expect(renderToStaticMarkup(createElement(ProgressPage, {initial: EMPTY_MASTERY_SUMMARY, onPracticeTopic: noop, request: never}))).toContain('Start Practicing');
   });
-  it('never offers a diagram or structure quiz', () => {
+  it('keeps to chemistry', () => {
     const all = [windowHtml({}), windowHtml({section: 'quizzes', mode: 'generate'}), windowHtml({tab: 'guide'}), windowHtml({tab: 'progress'})].join('');
-    expect(all).not.toMatch(/diagram|structure quiz|biolog|bioez/i);
+    expect(all).not.toMatch(/biolog|bioez/i);
   });
   it('moves between tabs with the arrow keys', () => {
     expect([tabForKey('ArrowRight', 2, 3), tabForKey('ArrowLeft', 0, 3), tabForKey('Home', 1, 3), tabForKey('End', 0, 3), tabForKey('a', 0, 3)]).toEqual([0, 2, 0, 2, null]);

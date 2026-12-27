@@ -27,7 +27,7 @@ async function openQuiz(page:Page, failure='' ) {
     }});
   },failure);
   await page.goto('/');
-  await page.locator('.home-card').filter({hasText:'IUPAC Quiz'}).click();
+  await page.locator('.home-card').filter({hasText:'Diagram Quiz'}).click();
   const quiz=page.locator('.naming');
   await quiz.getByRole('button',{name:'Alkanes 16'}).click();
   return quiz;
@@ -43,7 +43,7 @@ test('keyboard choices survive a tab change and save once',async({page})=>{
   await expect(quiz.locator('.study-option.correct,.study-option.wrong')).toHaveCount(0);
   await page.getByRole('tab',{name:'Flashcards'}).click();
   await page.keyboard.press('2');
-  await page.getByRole('tab',{name:'IUPAC Quiz'}).click();
+  await page.getByRole('tab',{name:'Diagram Quiz'}).click();
   for(let i=0;i<5;i++){
     await expect(quiz.getByText('Question '+(i+1)+' of 5')).toBeVisible();
     await page.keyboard.press(i?'2':'1');

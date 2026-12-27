@@ -22,7 +22,7 @@ from . import mechanisms, routes, nmr, autopick, drawing
 from .vision import interpret_images, VISION_SYSTEM
 from .styles import answer_system, style_issue, diagram_issue, split_command, COMMANDS, command_issue
 from .followups import suggest_followups, clean_next_question
-from .compounds import Lookup, Cache, computed
+from .compounds import Lookup, Cache, computed, is_material
 from . import router
 
 block_adapter = TypeAdapter(Block)
@@ -159,6 +159,16 @@ def prepare_answer(text):
                 details = '; '.join(f"{'.'.join(map(str,e['loc'])) or 'block'}: {e['msg']}" for e in exc.errors(include_input=False,include_url=False)[:6])
                 message = f"{message[:-1]} ({item.get('type','unknown') if isinstance(item,dict) else 'unknown'} block — {details})."[:500]
             result.append(error_block(message))
+    # The same structure drawn twice teaches nothing and, when the two cards carry different
+    # names (a pair of "enantiomers" with one SMILES), it states something untrue.
+    deduped, drawn_already = [], set()
+    for block in result:
+        if block.get('type') == 'molecule' and isinstance(block.get('smiles'), str):
+            if block['smiles'] in drawn_already:
+                continue
+            drawn_already.add(block['smiles'])
+        deduped.append(block)
+    result = deduped
     # A specific structure error already explains the missing drawing.
     if not failed and missing_reaction_drawing(result):
         result.append(error_block('The provider returned a text equation without a validated reaction drawing. Retry this answer to request the missing scheme.'))
@@ -597,6 +607,8 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
         if not matched:
             return None
         intent,slots=matched
+        if any(is_material(name) for name in slots.values()):
+            return None  # a full answer from the model, not one molecule's card
         if intent['id']=='name' and decisions() and not lookup.known(slots['name']):
             # A short message is only a compound lookup when the model agrees it names one
             # ("what's up" is small talk, even though PubChem has a compound called UP).
@@ -613,6 +625,8 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
                 return None
             if 'ambiguous' in result:
                 return [router.ambiguous_block(name,result['ambiguous'])],[]
+            if is_material(name,result['record']):
+                return None
             found[slot]=result
         blocks=[]
         for spec in intent['show']:
@@ -903,7 +917,7 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
                         yield event('status',message='Choosing the drawing for this answer…')
                         try:
                             reply=await ask_plain(config,key,drawing.prompt(question,blocks))
-                            choice=drawing.wanted(drawing.parse(reply))
+                            choice=drawing.wanted(drawing.parse(reply),blocks)
                         except (ProviderError,ValueError,TypeError,AttributeError,TimeoutError):
                             choice=None
                         if choice==[]:

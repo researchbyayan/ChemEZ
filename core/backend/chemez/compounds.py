@@ -13,7 +13,9 @@ from .common_names import COMMON, normalize
 
 PUBCHEM = 'https://pubchem.ncbi.nlm.nih.gov/rest'
 # Bump when the record format or text clean-up changes; older cached records are fetched again.
-VERSION = 2
+# 3: joined multi-component names ("azane;dichloroplatinum") and registry index lines
+# ("CIR ingredient: ...") are no longer stored, so cached records must be fetched again.
+VERSION = 3
 TIMEOUT = 8
 # Names that cover several compounds: ask which one instead of picking.
 AMBIGUOUS = {
@@ -68,15 +70,20 @@ def _get(client, path):
     return response.json() if response.status_code == 200 else None
 
 
-def _first_text(section):
+# PubChem's Uses section often opens with a regulatory index entry rather than a use:
+# "CIR ingredient: Alcohol Denat." tells a learner nothing about what ethanol is for.
+REGISTRY_LINE = re.compile(r'^(?:CIR|EPA|FDA|NIOSH|OSHA|IARC|HSDB|EC|FEMA|JECFA)\b|^[A-Z]{2,6}\s+(?:ingredient|classification|code|number)\b', re.I)
+
+
+def _first_text(section, useful=None):
     """First readable string in a PUG View section (depth-first)."""
     for info in section.get('Information', []):
         for item in info.get('Value', {}).get('StringWithMarkup', []):
             text = item.get('String', '').strip()
-            if text:
+            if text and (useful is None or useful(text)):
                 return text[:140]
     for child in section.get('Section', []):
-        found = _first_text(child)
+        found = _first_text(child, useful)
         if found:
             return found
     return None
@@ -90,6 +97,14 @@ def _all_text(section):
         yield from _all_text(child)
 
 
+def readable_name(value, fallback=''):
+    """PubChem files a multi-component substance under its parts joined by semicolons
+    ("azane;dichloroplatinum" for cisplatin). That is not what the compound is called, so use
+    the name the learner asked for, or leave the field empty when there is no fallback."""
+    text = (value or '').strip()
+    return fallback if ';' in text else (text or fallback)
+
+
 def pubchem_record(client, name):
     """Structure, names and physical data for one name, or None if PubChem has no match."""
     found = _get(client, f'/pug/compound/name/{_quote(name)}/property/SMILES,IUPACName,Title/JSON')
@@ -99,8 +114,9 @@ def pubchem_record(client, name):
     cid, smiles = entry['CID'], entry.get('SMILES') or entry.get('IsomericSMILES') or entry.get('CanonicalSMILES')
     if not smiles or Chem.MolFromSmiles(smiles) is None:
         return None
-    record = {'cid': cid, 'smiles': Chem.MolToSmiles(Chem.MolFromSmiles(smiles)), 'title': entry.get('Title') or name,
-              'iupac_name': entry.get('IUPACName', ''), 'source': 'pubchem'}
+    record = {'cid': cid, 'smiles': Chem.MolToSmiles(Chem.MolFromSmiles(smiles)),
+              'title': readable_name(entry.get('Title'), name), 'iupac_name': readable_name(entry.get('IUPACName')),
+              'source': 'pubchem'}
     synonyms = _get(client, f'/pug/compound/cid/{cid}/synonyms/JSON')
     if synonyms:
         names = synonyms['InformationList']['Information'][0].get('Synonym', [])
@@ -138,15 +154,30 @@ def pubchem_record(client, name):
             if found:
                 codes.setdefault(found.group(1), found.group(2).strip().rstrip('.'))
         if codes:
-            properties['Hazards (GHS)'] = '; '.join(f'{code}: {meaning}' for code, meaning in sorted(codes.items())[:4])
+            properties['Hazards (GHS)'] = '; '.join(f'{code}: {meaning}' for code, meaning in worst_first(codes))
     uses = _get(client, f'/pug_view/data/compound/{cid}/JSON?heading=Uses')
-    text = uses and _first_text(uses.get('Record', {}))
+    text = uses and _first_text(uses.get('Record', {}), lambda line: not REGISTRY_LINE.match(line))
     if text:
         properties['Common uses'] = text.split('. ')[0].rstrip('.') + '.'
     record['properties'] = {label: _tidy(value) for label, value in properties.items()}
     record['title'] = _tidy(record['title'], title=True)
     record['version'] = VERSION
     return record
+
+
+# How deadly the statement is, read from GHS wording. H-code numbers do not run in this order:
+# phosgene's codes sorted numerically put "causes skin irritation" ahead of "fatal if inhaled".
+_SEVERITY = [(re.compile(r'\bfatal\b', re.I), 0), (re.compile(r'\btoxic\b', re.I), 1),
+             (re.compile(r'\bsevere|\bdamage\b|\bburns\b|\bcancer|\bgenetic|\bfertility|\borgans?\b', re.I), 2),
+             (re.compile(r'\bharmful\b|\bexplode|\bflammable|\bpressure\b', re.I), 3)]
+
+
+def worst_first(codes, limit=6):
+    """The hazards a learner must see first: deadliest statements before irritations."""
+    def rank(item):
+        code, meaning = item
+        return (next((score for pattern, score in _SEVERITY if pattern.search(meaning)), 4), code)
+    return sorted(codes.items(), key=rank)[:limit]
 
 
 def _tidy(text, title=False):
@@ -190,7 +221,12 @@ class Lookup:
             return {'record': record, 'interpreted': None}
         close = difflib.get_close_matches(key, list(COMMON) + self.cache.names(), n=1, cutoff=0.84)
         if close:
-            return {'record': self._known(close[0]), 'interpreted': close[0]}
+            # A cached row from an older VERSION is still listed by name but no longer readable,
+            # so the nearest match can be the asked-for name itself with nothing behind it. Fetch
+            # it again instead of handing back a result with no record, which crashes the card.
+            nearest = self._known(close[0])
+            if nearest:
+                return {'record': nearest, 'interpreted': close[0] if close[0] != key else None}
         try:
             with self.client_factory() as client:
                 record = pubchem_record(client, key)
@@ -233,6 +269,26 @@ class Lookup:
                 self.cache.put([key], record)
             return record
         return None
+
+
+NOBLE = {'He', 'Ne', 'Ar', 'Kr', 'Xe', 'Rn'}
+# Materials that are named like compounds but have no single molecule to draw.
+MATERIALS = re.compile(r'^poly(?!phenol|yne)|^(?:graph[ei]ne|graphite|diamond|teflon|ptfe|pvc|nylon|kevlar|bakelite|rubber|glass|quartz|cellulose|starch)\b', re.I)
+
+
+def is_material(name, record=None):
+    """True when a name means a solid network, metal or polymer, not one molecule.
+
+    PubChem files graphene and diamond under a lone carbon atom and polyethylene under ethylene,
+    so a molecule card would describe a different substance.
+    """
+    if MATERIALS.search(name.strip()):
+        return True
+    mol = Chem.MolFromSmiles(record['smiles']) if record else None
+    if mol is None or mol.GetNumAtoms() != 1:
+        return False
+    atom = mol.GetAtomWithIdx(0)
+    return not atom.GetTotalNumHs() and not atom.GetFormalCharge() and atom.GetSymbol() not in NOBLE
 
 
 def same_structure(a, b):

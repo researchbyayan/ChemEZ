@@ -4,7 +4,7 @@ Two apps, one family. Someone who knows one app should feel at home in the other
 
 Copy this file into both apps. When the two disagree, this file wins; when this file is wrong, change it here first, then in both apps.
 
-*Version 2, 25 December 2026. New: glass rules (section 5), the picture quiz step by step (section 8), and what each app has to change (section 12).*
+*Version 3, 26 December 2026. Changed: the glass section now keeps each app's own rim and glow (version 2 wrongly removed them). From version 2: glass rules (section 5), the picture quiz step by step (section 8), and what each app has to change (section 12).*
 
 ## 1. What makes it ours
 
@@ -88,30 +88,28 @@ White on both accent fills and both ends of the main buttons is at least 4.5:1. 
 
 Both apps use the same glass engine and the same two settings (glass effects on or off, and window transparency). What must match is **where** glass appears and **how strong** it is. There are three levels, and nothing in between.
 
+**The glass is part of the look. Bringing an app into line must never remove its rims, glow or blur.**
+
 | Level | Where | Recipe |
 |---|---|---|
-| **Shell glass** | Sidebar, message box, the chat top bar when text scrolls under it | Blur `var(--glass-blur)` (follows the user's setting, 20px by default), saturation 1.25, thin light top edge |
-| **Floating glass** | Menus, the slash menu, structure and diagram pop-ups, small tools over a picture | Blur 16px, saturation 1.2, background `--glass-float`, border `--line`, corner 12 |
-| **Solid** | Every window (Study, Settings, Account, libraries, sign-in) and everything inside it, chat cards, home cards | No blur. `--window` for windows, `--surface` for what sits on them |
+| **Shell glass** | Sidebar, message box, the chat top bar when text scrolls under it | Blur `var(--glass-blur,20px)` (follows the user's setting), saturation 1.25 |
+| **Floating glass** | Menus, structure and diagram pop-ups, small tools over a picture | The same blur, a dark tint, one soft shadow |
+| **Solid** | Every window (Study, Settings, Account, libraries, sign-in) and everything inside it | No blur, no rim. `--window` for windows, `--surface` for what sits on them |
 
-| Token | ChemEZ | BioEZ |
-|---|---|---|
-| `--glass-float` | `#0f1a14f0` | `#150f1af0` |
-| `--glass-edge` | `inset 0 1px 0 #ffffff1f` | `inset 0 1px 0 #ffffff1f` |
-| `--glass-shell-filter` | `blur(var(--glass-blur,20px)) saturate(1.25)` | the same |
-| `--glass-float-filter` | `blur(16px) saturate(1.2)` | the same |
-| `--scrim` | `#000000aa` | `#000000aa` |
+Three details make it read as glass. Keep all of them:
+
+1. **The rim.** A 1px gradient border drawn with `::after`: bright at the top left, fading round the edge, faintly tinted with the accent at the far end. The message box, menus and pop-ups all have it.
+2. **The glow.** The message box sits on a soft mist of the app's own dark accent, with a light line on its top edge. It is the only glow in the app.
+3. **The scene.** Soft accent light drifts behind the shell, and the window's own edge bends it.
 
 Rules:
 
-1. **Glass needs something behind it.** Use it only where the desktop, chat or a picture can show through. A blurred panel on a solid window looks the same as a plain one and slows the computer down.
-2. **Never glass on glass.** A menu opened from the message box is floating glass; nothing inside it is blurred again.
-3. **The scrim behind a window is a plain dark tint,** with no blur.
-4. **One light source.** The bright edge is always on top. No coloured glows around panels.
-5. **Text stays readable** with a white page or a bright photo behind the window. Floating glass is at least 94% filled for this reason.
-6. **Glass effects off:** the sidebar and message box keep their shape and tint, the bending light at the edges disappears, floating glass becomes solid `--window`.
-7. **The app's own glass switch decides.** Glass is on by default, also on a computer set to Reduce Transparency, because the person can turn it off in Settings. Text must be readable either way.
-8. Always write both `backdrop-filter` and `-webkit-backdrop-filter`, through the tokens, never with a number in a component.
+1. **Glass needs something behind it.** Use it where the desktop, chat or a picture can show through, not inside a solid window.
+2. **Never glass on glass.** Nothing inside a menu is blurred again.
+3. **The scrim behind a window is a plain dark tint** (`--scrim`, `#000000aa`), with no blur.
+4. **Text stays readable** with a white page or a bright photo behind the window.
+5. **Glass effects off:** the moving light and the rims go. The docked message box keeps its shape, rim and tint.
+6. **The app's own glass switch decides.** Glass is on by default, also on a computer set to Reduce Transparency, because the person can turn it off in Settings.
 
 ## 6. Parts
 
@@ -164,7 +162,7 @@ Every control shows a 2px `--accent` ring when reached by keyboard: 2px outside 
 | | ChemEZ | BioEZ |
 |---|---|---|
 | Accent | Green | Purple |
-| Practice, third tab | **IUPAC Quiz**: see a structure, give its name | **Diagram Quiz**: see a picture, find the part |
+| Practice, third tab | **Diagram Quiz**: see a structure, give its name | **Diagram Quiz**: see a picture, find the part |
 | Picture tool | Structure library | Diagram library |
 | Home pictures | Molecules, formulas, mechanisms | Cells, organs, organisms |
 | Colour inside pictures | Atom colours (O red, N blue) | Natural tissue colours |
@@ -174,7 +172,7 @@ Flashcards, Quizzes, Guide Me, Progress, Settings, Account and sign-in must matc
 
 ## 8. The picture quiz, step by step
 
-IUPAC Quiz and Diagram Quiz are the same screen with a different subject. Neither needs an AI service: pictures and answers always come from the app's own checked library.
+Both apps call it Diagram Quiz: the same screen with a different subject. Neither needs an AI service: pictures and answers always come from the app's own checked library.
 
 1. **Set up.** Title, then one panel: groups as tags with how many each holds (All Groups first), how to answer (IUPAC: Choose the Name or Type the Name), and 5, 10 or 15 questions. One main button: Start.
 2. **Question.** "Question 3 of 10" and a thin progress bar. The picture comes next, centred and the biggest thing on screen (about 280px high), on `--surface`. Its description for screen readers never gives the answer away. Answers go below.
@@ -234,7 +232,7 @@ Home shows each part of Study as a small card with a live picture, all the same 
 | Body text | Asks for Inter, which was never included | The same |
 | Reaction and mechanism cards | A second font (Segoe UI Light or Lexend). Change to Inter | Check any picture text for the same problem |
 | Study window | Flat tabs, underlined second row. Change to section 6 | Already has the right layout |
-| Third Practice tab | IUPAC Quiz, new | Diagram Quiz, exists |
+| Third Practice tab | Diagram Quiz, new | Diagram Quiz, exists |
 | Windows | Neutral grey `#181a19`. Change to `--window` | Already tinted |
 | Glass on solid windows | None | `.study-glass-panel`, the Guide Me panel, two Diagram Quiz panels, and the diagram window with its scrim. Remove the blur |
 | Glowing edges | Around the message box. Keep it to the soft shadow | The same, and on the diagram window |

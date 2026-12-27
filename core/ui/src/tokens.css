@@ -15,10 +15,5 @@
   --space-4:16px; --space-5:24px; --space-6:36px;
   --radius-control:8px; --radius-button:10px; --radius-row:12px;
   --radius-card:16px; --radius-window:20px; --radius-pill:999px;
-  --glass-float:#0f1a14f0; --glass-edge:inset 0 1px 0 #ffffff1f;
-  --glass-shell-filter:blur(var(--glass-blur,20px)) saturate(1.25);
-  --glass-float-filter:blur(16px) saturate(1.2);
   --scrim:#000000aa;
 }
-/* The app's own glass switch decides, also when the computer asks for less transparency. */
-:root[data-glass=off]{--glass-float:var(--window);--glass-float-filter:none;--glass-shell-filter:none}

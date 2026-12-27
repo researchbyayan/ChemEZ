@@ -37,7 +37,6 @@ import {errorMessage} from './errors';
 import {applyDiagramPreferences,DiagramPreferences} from './DiagramPreferences';
 import type {Block,ConfigState,Conversation,ImageAttachment,Message,UserContent,UserProfile} from './types';
 
-const prompts=[{title:'Draw a molecule',text:'Draw aspirin and explain its functional groups.'},{title:'Explain a reaction',text:'Show the esterification of ethanol with acetic acid, including reagents and conditions.'},{title:'Explore a mechanism',text:'Explain the SN2 mechanism of hydroxide reacting with bromomethane, with electron-pushing arrows.'}];
 const userContent=(message:Message):UserContent=>typeof message.content==='string'?{text:message.content,images:[]}:message.content as UserContent;
 const historyGroup=(chat:Conversation)=>chat.archived?'Archived':chat.pinned?'Pinned':new Date(chat.updated).toDateString()===new Date().toDateString()?'Today':Date.now()-new Date(chat.updated).getTime()<7*86400000?'Previous 7 days':'Earlier';
 const SLASH_COMMANDS:[string,string][]=[['/versus','Compare two compounds or reactions side by side'],['/stepbystep','Numbered steps, one drawing or equation each'],['/synthesis','Route from a starting material to a target'],['/practice','One exam-style question, answer hidden'],['/nomenclature','Name ↔ structure with the naming rules'],['/lab','Procedure, workup and hazards'],['/calc','Worked calculation with units checked'],['/spectra','Predicted IR, NMR and mass spectra']];
@@ -355,16 +354,16 @@ export default function App(){
     restoreLatest.current=false;
     const viewport=scroll.current,content=viewport?.firstElementChild;
     if(!viewport||!content)return;
-    // The pin outlives later message updates (titles, follow-ups): it lets go 1.5 s after the last
-    // size change (6 s at most), or as soon as the learner scrolls, clicks or types.
+    // The pin outlives later message updates (titles, follow-ups): it lets go 4 s after the last
+    // size change (12 s at most, since late parts can take seconds on a slow computer), or as soon as the learner scrolls, clicks or types anywhere.
     pinRelease.current?.();
     const bottom=()=>{viewport.scrollTop=viewport.scrollHeight;};
     let timer=0;
-    const release=()=>{observer.disconnect();clearTimeout(timer);clearTimeout(cap);pinRelease.current=null;viewport.removeEventListener('wheel',release);viewport.removeEventListener('pointerdown',release);viewport.removeEventListener('keydown',release);};
-    const settle=()=>{clearTimeout(timer);timer=window.setTimeout(release,1500);};
+    const release=()=>{observer.disconnect();clearTimeout(timer);clearTimeout(cap);pinRelease.current=null;viewport.removeEventListener('wheel',release);window.removeEventListener('pointerdown',release);window.removeEventListener('keydown',release);};
+    const settle=()=>{clearTimeout(timer);timer=window.setTimeout(release,4000);};
     const observer=new ResizeObserver(()=>{bottom();settle();});observer.observe(content);observer.observe(viewport);
-    const cap=window.setTimeout(release,6000);
-    viewport.addEventListener('wheel',release,{passive:true});viewport.addEventListener('pointerdown',release);viewport.addEventListener('keydown',release);
+    const cap=window.setTimeout(release,12000);
+    viewport.addEventListener('wheel',release,{passive:true});window.addEventListener('pointerdown',release);window.addEventListener('keydown',release);
     pinRelease.current=release;bottom();settle();
   },[messages]);
   // Anchor once at a new answer's beginning. Streaming never takes over scrolling.
@@ -528,7 +527,7 @@ export default function App(){
                     {message.draft&&!(message.content as Block[]).length&&<TypedText text={message.draft}/>}
                     {(message.content as Block[]).length>0&&<AnswerBlocks blocks={(message.content as Block[]).map(block=>block.type==='error'?{...block,text:errorMessage(block.text)}:block)} onChoice={choose}/>}
                   </div></Suspense></RenderBoundary>
-                  {!busy&&(message.content as Block[]).length>0&&(message.content as Block[]).every(block=>block.type==='error')&&<div className="error-actions">{(message.content as Block[]).some(block=>block.type==='error'&&/publik use has run out/i.test(block.text))&&window.chemez.publikPlan&&<button onClick={()=>{void window.chemez.publikPlan?.().then(r=>{if(r.choice==='own_key')setSettings(true);});}}>Get a plan</button>}<button onClick={()=>setSettings(true)}>Model settings</button><button onClick={()=>{const previous=messages.slice(0,messageIndex).reverse().find(m=>m.role==='user');if(previous)editQuestion(previous);}}>Edit question</button><button onClick={()=>retryAnswer(messageIndex)}><i className="fas fa-redo" aria-hidden="true"/>Retry answer</button></div>}
+                  {!busy&&(message.content as Block[]).length>0&&(message.content as Block[]).every(block=>block.type==='error')&&<div className="error-actions">{(message.content as Block[]).some(block=>block.type==='error'&&/publik use has run out/i.test(block.text))&&window.chemez.publikPlan&&<button onClick={()=>{void window.chemez.publikPlan?.().then(r=>{if(r.choice==='own_key')setSignIn({googleReady,canClose:true,error:'To use your own key, sign in with Google or email.'});});}}>Get a plan</button>}<button onClick={()=>setSettings(true)}>Model settings</button><button onClick={()=>{const previous=messages.slice(0,messageIndex).reverse().find(m=>m.role==='user');if(previous)editQuestion(previous);}}>Edit question</button><button onClick={()=>retryAnswer(messageIndex)}><i className="fas fa-redo" aria-hidden="true"/>Retry answer</button></div>}
                   {(message.content as Block[]).some(block=>block.type!=='error')&&<div className="answer-actions"><button type="button" aria-label="Reply to this answer" title="Reply" onClick={()=>replyTo(message)}><i className="fas fa-reply" aria-hidden="true"/></button><button className="copy-answer" aria-label="Copy answer" title={copied===message.id?'Copied':'Copy answer'} onClick={()=>void copy(message)}><i className={'far '+(copied===message.id?'fas fa-check':'fa-copy')} aria-hidden="true"/></button>{!busy&&<button aria-label="Retry answer" title="Generate another answer" onClick={()=>retryAnswer(messageIndex)}><i className="fas fa-redo" aria-hidden="true"/></button>}{message.response_style&&<span className="answer-mode" title="Answer style for this reply">{{balanced:'Explain',concise:'Quick answer',tutor:'Step-by-step',mechanism:'Mechanism'}[message.response_style]}</span>}<References blocks={message.content as Block[]}/></div>}
                 </>}
                 {message.id==='pending-assistant'&&busy&&<p className="answer-status" role="status">{status||'Working…'}</p>}
@@ -568,7 +567,6 @@ export default function App(){
             </div>
           </form>
           <div className="composer-caption"><span title={config.config?.model}>{config.config?.model||'Choose a model to begin'}</span><span>AI chemistry can be wrong. Check important details.</span></div>
-          {messages.length===0&&<div className="suggestions">{prompts.map((prompt,index)=><button key={prompt.title} onClick={()=>choose(prompt.text)}><i className={'fas '+['fa-atom','fa-exchange-alt','fa-project-diagram'][index]} aria-hidden="true"/>{prompt.title}</button>)}</div>}
         </div>
         {showingWelcome&&<HomeStart needsService={config!==STARTING_CONFIG&&!(config.ready??config.has_key)} paused={study.open||settings||appearance||!!signIn} onConnect={()=>setSettings(true)} onStudy={(tab,section='flashcards')=>openStudy(tab,{section})}/>}
       </main>
@@ -584,7 +582,7 @@ export default function App(){
           {settingsTab==='about'&&<Suspense fallback={<p role="status">Loading About…</p>}><About/></Suspense>}
         </div>
       </div></Dialog>}
-      {settings&&<Suspense fallback={null}><Settings level={level||'undergraduate'} onLevel={chooseLevel} initial={config} onClose={()=>setSettings(false)} onSave={setConfig}/></Suspense>}
+      {settings&&<Suspense fallback={null}><Settings publikOnly={accountMethod==='publik'} level={level||'undergraduate'} onLevel={chooseLevel} initial={config} onClose={()=>setSettings(false)} onSave={setConfig}/></Suspense>}
       {folderDialogOpen&&<Dialog title="New folder" onClose={()=>{setFolderDialogOpen(false);setNewFolderName('');}}><form className="rename-form" onSubmit={event=>{event.preventDefault();addFolder(newFolderName);}}><input autoFocus aria-label="Folder name" maxLength={32} placeholder="e.g. Organic I, Gen Chem, Exam Prep" value={newFolderName} onChange={event=>setNewFolderName(event.target.value)}/><div><button type="button" onClick={()=>{setFolderDialogOpen(false);setNewFolderName('');}}>Cancel</button><button type="submit" disabled={!newFolderName.trim()}>Create</button></div></form></Dialog>}
       {renaming&&<Dialog title="Rename conversation" onClose={()=>setRenaming(null)}><form className="rename-form" onSubmit={event=>{event.preventDefault();void updateChat(renaming,renameTitle.trim());}}><input autoFocus aria-label="Conversation name" maxLength={80} value={renameTitle} onChange={event=>setRenameTitle(event.target.value)}/><div><button type="button" onClick={()=>setRenaming(null)}>Cancel</button><button type="submit" disabled={!renameTitle.trim()}>Save</button></div></form></Dialog>}
       {deleting&&<Dialog title="Delete chat?" className="confirm-dialog" onClose={()=>setDeleting(null)}><p className="confirm-text">“{deleting.title}” and its saved diagrams will be removed from this Mac. This can’t be undone.</p><div className="confirm-actions"><button type="button" autoFocus onClick={()=>setDeleting(null)}>Cancel</button><button type="button" className="danger" onClick={()=>void remove(deleting.id)}>Delete</button></div></Dialog>}

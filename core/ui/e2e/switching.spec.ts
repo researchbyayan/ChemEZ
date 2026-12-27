@@ -119,7 +119,7 @@ test('composer collapses to a slim bar, preserves a draft and still sends with E
   await expect(page.getByRole('button',{name:'Chat tools'})).toBeVisible();
   await expect.poll(()=>form.evaluate(el=>el.getBoundingClientRect().height)).toBeGreaterThan(80);
   await page.screenshot({path:test.info().outputPath('composer-expanded.png')});
-  await page.getByRole('textbox',{name:'Chemistry question'}).press('Enter');
+  await page.locator('.composer textarea').press('Enter');
   await expect(page.getByText('First part of the answer.')).toBeVisible();
   await page.locator('.composer-area').hover();
   await expect(page.getByRole('button',{name:'Stop generation'})).toBeVisible();
@@ -217,7 +217,7 @@ test('floating chatbox stays put, follows up on an answer and clears on chat nav
   await expect(page.locator('.composer-context-header')).toContainText('Ethanol has an O–H bond.');
   await expect(page.locator('.composer-area')).toHaveClass(/composer-reply/);
   await page.screenshot({path:test.info().outputPath('floating-contextual-reply.png')});
-  await page.getByRole('textbox',{name:'Chemistry question'}).press('Enter');
+  await page.locator('.composer textarea').press('Enter');
   await expect(page.locator('.message.user').last().locator('.user-reply-quote')).toContainText('Ethanol has an O–H bond.');
   await expect(page.getByText('First part of the answer.')).toBeVisible();await finish(page);
   await history(page).getByTitle('Benzene resonance',{exact:true}).click();
@@ -457,6 +457,10 @@ test('saved chats open at their latest message',async({page})=>{
   await page.goto('/');await history(page).getByTitle('Ethanol polarity',{exact:true}).click();
   await expect(page.getByText('Saved answer 29',{exact:true})).toBeVisible();
   await expect.poll(()=>page.locator('.conversation-scroll').evaluate(el=>el.scrollHeight-el.scrollTop-el.clientHeight)).toBeLessThan(3);
+  // Typing anywhere hands the scroll back: a late size change must not pull the learner down again.
+  await page.locator('.composer textarea').press('a');
+  const top=await page.locator('.conversation-scroll').evaluate(el=>{el.scrollTop=100;(el.firstElementChild as HTMLElement).style.minHeight=el.scrollHeight+200+'px';return new Promise<number>(done=>setTimeout(()=>done(el.scrollTop),500));});
+  expect(top).toBe(100);
 });
 
 test('retry preserves the selected question and original command and mode',async({page})=>{

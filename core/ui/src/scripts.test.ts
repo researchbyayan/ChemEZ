@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {chemScripts} from './scripts';
+import {chemScripts,mathDelimiters} from './scripts';
 describe('plain-text sub and superscripts',()=>{
   it('turns mechanism names, formulas and charges into math',()=>{
     expect(chemScripts('a typical S_N2 reaction')).toBe('a typical $\\mathrm{S_{N}}$2 reaction');
@@ -57,5 +57,17 @@ describe('formulas with a coefficient',()=>{
   });
   it('leaves spectra, orbitals and other numbers alone',()=>{
     for(const text of ['¹H NMR 3.7 (3H, s), 1H-NMR','13C NMR','a 4N+2 rule','3D and 2p6','CAS 50-78-2','10^-3 mol'])expect(chemScripts(text)).toBe(text);
+  });
+});
+
+describe('maths delimiters',()=>{
+  it('repairs mismatched and doubled delimiters',()=>{
+  // Real answers: a Nernst result and an acid-base equation that both failed to render.
+  expect(mathDelimiters('4. Result:\n\\[E=1.16\\ \\text{V}\\)')).toBe('4. Result:\n\\[E=1.16\\ \\text{V}\\]');
+  expect(mathDelimiters('\\(x = 2\\]')).toBe('\\(x = 2\\)');
+  expect(mathDelimiters('\\($\\ce{CH3COOH + OH^- -> CH3COO^- + H2O}$\\)')).toBe('$\\ce{CH3COOH + OH^- -> CH3COO^- + H2O}$');
+  expect(mathDelimiters('\\[$\\ce{N2 + 3H2 <=> 2NH3}$\\]')).toBe('$\\ce{N2 + 3H2 <=> 2NH3}$');
+  // Correct maths is left exactly as it is.
+  for(const text of ['\\[E = 1.16\\]','\\(x = 2\\)','$\\ce{H2O}$','no maths at all'])expect(mathDelimiters(text)).toBe(text);
   });
 });

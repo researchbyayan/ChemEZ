@@ -5,6 +5,17 @@ from fractions import Fraction
 from functools import lru_cache
 
 
+def significant(value, digits=4):
+    """A number written the way a chemist would: 253.3 kPa, 0.25 g, never 253.3125 or 2.5e+02."""
+    if value == 0 or not math.isfinite(value):
+        return f'{value:g}'
+    places = digits - 1 - math.floor(math.log10(abs(value)))
+    if not -4 < places < 12:
+        return f'{value:.{digits}g}'
+    text = f'{round(value, places):.{max(places, 0)}f}'
+    return text.rstrip('0').rstrip('.') if '.' in text else text
+
+
 def formula_info(text):
     if len(text)>100 or not re.fullmatch(r'[A-Za-z0-9()[\].]+',text):
         raise ValueError('Use a neutral molecular formula of at most 100 characters.')
@@ -75,7 +86,11 @@ def answer(question):
     """Only intercept unambiguous standalone tool requests; leave other tutoring to the model."""
     text=re.sub(r'^\s*/calc\s+','',question,flags=re.I).strip().rstrip('?.')
     if len(text)>350:return None
-    match=re.fullmatch(r'(?:convert\s+)?([-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?)\s+(.+?)\s+(?:to|in)\s+([A-Za-zµμ°][A-Za-zµμ°0-9 /*^.-]*)',text,re.I)
+    # Both units must look like units. ".+?" once swallowed a whole van der Waals problem
+    # ("2.00 mol of a gas (a = 1.36 ...) is in 5.00 L at 300 K. Find the pressure in bar"),
+    # so the model never saw the question and the learner got a refusal instead of an answer.
+    unit=r'[A-Za-zµμ°][A-Za-zµμ°0-9 /*^.-]{0,30}'
+    match=re.fullmatch(rf'(?:convert\s+)?([-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?)\s+({unit}?)\s+(?:to|in)\s+({unit})',text,re.I)
     element=re.fullmatch(r'(?:atomic|element) properties (?:of\s+)?([A-Za-z]+)',text,re.I)
     mass=re.fullmatch(r'(?:molar|molecular|exact) mass (?:of\s+)?([A-Z][A-Za-z0-9()[\].]*)',text)
     equation=re.fullmatch(r'(?:balance|balance the equation)\s+([A-Za-z0-9()[\].+ =→>-]+)',text,re.I)
@@ -90,10 +105,13 @@ def answer(question):
                     f'| Property | Value |\n|---|---|\n| Atomic number | {item.number} |\n| Standard atomic weight | {item.mass} |\n| Group / period | {item.group} / {item.period} |\n| Electron configuration | {item.eleconfig} |\n| Electronegativity (Pauling) | {item.eleneg or "Not available"} |')
         if match:
             value=float(match[1]);result=convert(value,match[2],match[3])
-            return f'Using compatible units and local unit conversion:\n\n**Answer:** {value:g} {match[2]} = **{result:.8g} {match[3]}**.'
+            # Keep the figures the learner gave: 2.5 atm is 253 kPa, not 253.3125 kPa.
+            return f'Converted locally.\n\n**Answer:** {value:g} {match[2]} = **{significant(result)} {match[3]}**.'
         if mass:
             facts=formula_info(mass[1]);exact=text.startswith('exact')
-            return f'Calculated locally from the elemental composition of {facts["formula"]}.\n\n**Answer:** {facts["exact_mass"] if exact else facts["mass"]:.6f} {"Da (monoisotopic mass)" if exact else "g/mol (average molar mass)"}.'
+            value=facts['exact_mass'] if exact else facts['mass']
+            shown=f'{value:.4f}' if exact else f'{value:.2f}'
+            return f'Calculated locally from the elemental composition of {mass[1]}.\n\n**Answer:** {shown} {"Da (monoisotopic mass)" if exact else "g/mol (average molar mass)"}.'
         result=balance(equation[1])
         return f'Balanced locally by conserving every element with positive integer coefficients:\n\n**Answer:** {result}\n\nAtom balance alone does not establish that a reaction occurs.'
     except Exception:

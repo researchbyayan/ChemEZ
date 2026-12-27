@@ -695,6 +695,125 @@ async def test_autopick_and_fallback_skip_silent_models(monkeypatch):
     assert chunks==['ok from z-ai/glm-5.3'] and switches==[('nvidia/nemotron-3-ultra-550b-a55b','z-ai/glm-5.3'),(None,'z-ai/glm-5.3')]
 
 
+def test_a_scheme_is_never_replaced_by_loose_molecule_cards():
+    from chemez import drawing
+    choice={'draw':'molecules','molecules':[{'name':'ethene','smiles':'C=C'},{'name':'bromine','smiles':'BrBr'}]}
+    # "Show the reaction of ethene with bromine" must keep its scheme, not become three cards.
+    assert drawing.wanted(choice,[{'type':'markdown'},{'type':'reaction'}]) is None
+    assert drawing.wanted(choice,[{'type':'mechanism'}]) is None
+    # Narrowing a resonance series to the contributor that matters stays allowed.
+    assert drawing.wanted({'draw':'molecules','molecules':[{'name':'phenoxide','smiles':'[O-]c1ccccc1'}]},[{'type':'resonance'}])
+    # The same structure under two names is one drawing.
+    twice={'draw':'molecules','molecules':[{'name':'(2R,3R)','smiles':'C[C@H](Br)[C@@H](C)Br'},{'name':'(2S,3S)','smiles':'C[C@H](Br)[C@@H](C)Br'}]}
+    assert len(drawing.wanted(twice,[]))==1
+
+
+def test_a_named_mechanism_with_unusable_reactants_asks_for_them_instead_of_crashing():
+    from chemez import mechanisms
+    for name,reactants in [('SN2',['CBr']),('SN2',['CBr','[OH-]','O','O']),(['SN2'],['CBr','[OH-]']),('SN2',[]),('SN2',None)]:
+        with pytest.raises(ValueError):
+            mechanisms.build(name,reactants)
+    # The usable form still builds, and objects carrying SMILES are read rather than refused.
+    assert mechanisms.build('SN2',['CBr','[OH-]'])['family']=='SN2'
+    assert mechanisms.build('SN2',[{'smiles':'CBr'},{'smiles':'[OH-]'}])['family']=='SN2'
+
+
+async def test_a_structure_is_drawn_once_even_under_two_names(tmp_path):
+    class Provider:
+        def __init__(self,*args):pass
+        async def stream(self,messages,system=None):
+            yield json.dumps({'blocks':[{'type':'markdown','text':'Anti addition gives a racemic pair.'},
+                                        {'type':'molecule','smiles':'C[C@H](Br)[C@@H](C)Br','label':'(2R,3R)-2,3-dibromobutane'},
+                                        {'type':'molecule','smiles':'C[C@H](Br)[C@@H](C)Br','label':'(2S,3S)-2,3-dibromobutane'}]})
+    app=create_app(tmp_path,'t',MemoryVault(),Provider)
+    async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test',headers={'Authorization':'Bearer t'}) as client:
+        await configure(client)
+        lines=[json.loads(l) for l in (await client.post('/chat',json={'text':'Br2 with cis-2-butene?'})).text.splitlines()]
+    assert [l['block']['type'] for l in lines if l['type']=='block']==['markdown','molecule']
+
+
+def test_the_deadliest_hazards_are_shown_not_the_lowest_numbered():
+    from chemez.compounds import worst_first
+    # Phosgene: sorted by code, "fatal if inhaled" falls off the end of the list.
+    codes={'H280':'Contains gas under pressure; may explode if heated','H314':'Causes severe skin burns and eye damage',
+           'H315':'Causes skin irritation','H318':'Causes serious eye damage','H330':'Fatal if inhaled','H335':'May cause respiratory irritation'}
+    assert worst_first(codes)[0]==('H330','Fatal if inhaled')
+    assert [c for c,_ in worst_first(codes,limit=2)]==['H330','H314']
+
+
+def test_follow_ups_do_not_repeat_a_question_already_answered():
+    from chemez.followups import suggest_followups
+    card={'type':'molecule','smiles':'CC(=O)Nc1ccc(O)cc1','label':'Paracetamol'}
+    answered=[{'type':'markdown','text':'Paracetamol has an amide and a phenol functional group.'},card]
+    assert not any('functional groups' in q for q in suggest_followups(answered))
+    assert any('functional groups' in q for q in suggest_followups([{'type':'markdown','text':'Paracetamol is an analgesic.'},card]))
+
+
+def test_a_resonance_caption_does_not_repeat_itself():
+    from chemez.chemistry import plain_compound_name
+    from chemez import drawing
+    for label in ['Acetate ion resonance structure 1','acetate ion, contributor 2','Acetate ion resonance','Acetate ion']:
+        assert plain_compound_name(label).lower()=='acetate ion', label
+    assert plain_compound_name('Benzene')=='Benzene' and plain_compound_name(None)==''
+    built=drawing.wanted({'draw':'resonance','molecules':[{'name':'Acetate ion resonance structure 1','smiles':'CC(=O)[O-]'}]})
+    assert built[0]['caption']=='Resonance in Acetate ion', built[0]['caption']
+
+
+def test_a_registry_index_line_is_not_offered_as_a_use():
+    from chemez.compounds import REGISTRY_LINE
+    for line in ['CIR ingredient: Alcohol Denat.','CIR ingredient: Caffeine.','EPA registry number 64-17-5']:
+        assert REGISTRY_LINE.match(line)
+    for line in ['Ethanol is used as a solvent, a fuel and a disinfectant.','Phosgene is a widely used chemical intermediate.']:
+        assert not REGISTRY_LINE.match(line)
+
+
+def test_follow_ups_after_a_calculation_are_about_the_calculation():
+    from chemez.followups import suggest_followups
+    # A Beer-Lambert problem that happened to draw the analyte: asking for its functional
+    # groups is not the next step a learner needs.
+    worked=[{'type':'markdown','text':'1. A = 0.412\n2. e = 8.2e3 L/mol/cm\n3. l = 1.00 cm\n4. c = A/(el) = 5.03e-5 mol/L'},
+            {'type':'molecule','smiles':'O=C(O)C(=O)O','label':'Oxalic acid'}]
+    asked=suggest_followups(worked)
+    assert asked and not any('functional groups' in q for q in asked)
+    # The same molecule in a discussion still gets its structure questions.
+    assert any('functional groups' in q for q in suggest_followups([{'type':'markdown','text':'Oxalic acid is the simplest dicarboxylic acid.'},worked[1]]))
+
+
+def test_follow_ups_use_the_name_a_learner_would_type():
+    from chemez.followups import suggest_followups
+    asked=suggest_followups([{'type':'molecule','smiles':'Cn1c(=O)c2c(ncn2C)n(C)c1=O','label':'Caffeine','iupac_name':'1,3,7-trimethylpurine-2,6-dione'}])
+    assert any('caffeine' in q.lower() for q in asked) and not any('purine' in q.lower() for q in asked)
+
+
+def test_follow_ups_skip_scenery_molecules():
+    from chemez.followups import suggest_followups
+    # A lone atom drawn for a periodic-trends answer is not a compound to ask about.
+    assert suggest_followups([{'type':'molecule','smiles':'[Li]','label':'Lithium atom'}])==[]
+    assert suggest_followups([{'type':'molecule','smiles':'c1ccccc1','label':'Graphene unit fragment'}])==[]
+    assert suggest_followups([{'type':'molecule','smiles':'CCO','iupac_name':'ethanol'}])
+
+
+def test_a_joined_pubchem_name_is_replaced_by_the_name_asked_for():
+    from chemez.compounds import readable_name
+    # PubChem calls cisplatin "Azane;dichloroplatinum"; the learner asked for cisplatin.
+    assert readable_name('Azane;dichloroplatinum','cisplatin')=='cisplatin'
+    assert readable_name('azane;dichloroplatinum')==''
+    assert readable_name('Phosgene','phosgene')=='Phosgene'
+    assert readable_name('','phosgene')=='phosgene'
+
+
+def test_a_cache_row_from_an_older_version_is_fetched_again(tmp_path):
+    from chemez.compounds import Lookup, Cache
+    # A row written before the VERSION bump is still listed by name but can no longer be read.
+    # The nearest match is then the asked-for name itself, and returning a result with no record
+    # crashed the compound card. The lookup must go back to PubChem instead.
+    cache=Cache(str(tmp_path/'compounds.sqlite3'))
+    cache.put(['phosgene'],{'cid':1,'smiles':'ClC(Cl)=O','title':'stale','iupac_name':'stale','source':'pubchem','synonyms':[],'properties':{}})
+    found=Lookup(cache).find('phosgene')
+    assert found and found['record']['title']=='Phosgene'
+    assert found['interpreted'] is None
+
+
 async def test_drawing_follows_the_answer(tmp_path,monkeypatch):
     monkeypatch.setenv('CHEMEZ_MODEL_DECISIONS','1')
     class DecidingProvider:
@@ -731,6 +850,29 @@ async def test_small_talk_is_not_a_compound_lookup(tmp_path,monkeypatch):
         await configure(client)
         lines=[json.loads(l) for l in (await client.post('/chat',json={'text':"what's up?"})).text.splitlines()]
     assert [l['block']['type'] for l in lines if l['type']=='block']==['markdown']
+
+
+@pytest.mark.parametrize('question',['Graphene','What is diamond?','Polyethylene','iron','compare graphite and diamond'])
+async def test_materials_get_a_full_answer_not_a_single_molecule_card(tmp_path,monkeypatch,question):
+    # PubChem files graphene and diamond under one carbon atom, and polyethylene under ethylene.
+    from chemez import compounds
+    records={'iron':'[Fe]','polyethylene':'C=C'}
+    monkeypatch.setattr(compounds,'pubchem_record',lambda client,name:{'cid':1,'smiles':records.get(name.lower(),'[C]'),'title':'Carbon','iupac_name':'methane','source':'pubchem','properties':{}})
+    class Provider:
+        def __init__(self,*args):pass
+        async def stream(self,messages,system=None):
+            yield json.dumps({'blocks':[{'type':'markdown','text':'The full answer about '+question}]})
+    app=create_app(tmp_path,'t',MemoryVault(),Provider)
+    async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test',headers={'Authorization':'Bearer t'}) as client:
+        await configure(client)
+        lines=[json.loads(l) for l in (await client.post('/chat',json={'text':question})).text.splitlines()]
+    assert [(l['block']['type'],l['block']['text']) for l in lines if l['type']=='block']==[('markdown','The full answer about '+question)]
+
+
+def test_molecules_and_noble_gases_still_get_a_card():
+    from chemez.compounds import is_material
+    for name,smiles in [('methane','C'),('helium','[He]'),('ethylene','C=C'),('water','O'),('polyphenol','Oc1ccccc1O'),('sodium ion','[Na+]')]:
+        assert not is_material(name,{'smiles':smiles}),name
 
 
 async def test_chat_gets_a_short_title_unless_renamed(tmp_path,monkeypatch):

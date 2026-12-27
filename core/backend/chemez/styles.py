@@ -39,6 +39,26 @@ def split_command(text):
     return None, text
 
 
+# A closing caveat is not the answer. Real examples that were wrongly called incomplete:
+# "Assumption: ideal solution behavior..." and "Assuming AgCl precipitates completely, ...".
+CLOSING_REMARK = re.compile(r'^\W*(?:assum\w*|note|caveat|where|units?\b)', re.I)
+
+
+def final_line(prose):
+    """The line that should carry the result: the last one that is not a closing caveat."""
+    lines = [line for line in prose.strip().split('\n') if line.strip()]
+    while len(lines) > 1 and CLOSING_REMARK.match(lines[-1]):
+        lines.pop()
+    return lines[-1] if lines else ''
+
+
+def states_a_result(line):
+    """Whether a line gives a value: "**Answer:** 0.25 mol", "E = 1.16 V" or "The pH is 2.87"."""
+    if not re.search(r'\d', line) or re.fullmatch(r'\s*\d+\.\s+\D*', line):
+        return False
+    return bool(re.search(r'answer\W*:|\b(?:result|therefore)\b|=|\b(?:is|are|gives?|equals)\s+(?:about\s+|approximately\s+)?[-+~]?\d', line, re.I))
+
+
 def command_issue(command, blocks):
     """What a slash command's answer must contain, as a repair request (None when it does)."""
     if command == 'practice':
@@ -50,10 +70,10 @@ def command_issue(command, blocks):
     if command == 'synthesis' and 'reaction' not in kinds:
         return '/synthesis needs one reaction block per step, in order, with reagents and conditions. Do not describe the route only in prose.'
     prose = ' '.join(b.get('text', '') for b in blocks if b.get('type') == 'markdown')
-    last = prose.strip().split('\n')[-1] if prose.strip() else ''
-    if command == 'stepbystep' and not re.search(r'answer\W*:|^\W*(?:result|therefore)\b', last, re.I) and not (re.search(r'=', last) and re.search(r'\d', last)):
+    last = final_line(prose)
+    if command == 'stepbystep' and not states_a_result(last):
         return '/stepbystep must end with the final result on its own line, written as "**Answer:** ...".'
-    if command == 'calc' and not (re.search(r'answer|result|therefore|=', last, re.I) and re.search(r'\d', last) and not re.match(r'\s*\d+\.\s+\D*$', last)):
+    if command == 'calc' and not states_a_result(last):
         return f'/{command} must end with the final result on its own line.'
     if command == 'spectra':
         from .nmr import issue

@@ -30,7 +30,7 @@ export interface StudyWindowProps {
 }
 
 const TABS = [['practice', 'Practice'], ['guide', 'Guide Me'], ['progress', 'Progress']] as const;
-const SECTIONS = [['flashcards', 'Flashcards'], ['quizzes', 'Quizzes'], ['naming', 'IUPAC Quiz']] as const;
+const SECTIONS = [['flashcards', 'Flashcards'], ['quizzes', 'Quizzes'], ['naming', 'Diagram Quiz']] as const;
 
 const toLevel = (level: string): Level => (level === 'school' || level === 'graduate' ? level : 'undergraduate');
 

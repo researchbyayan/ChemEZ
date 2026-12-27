@@ -728,14 +728,29 @@ test('API window: no answer-level picker, and Escape is ignored while connecting
 test('API window: publik card shows usage as a percentage, never money',async({page})=>{
   await mockDesktop(page);
   await page.addInitScript(()=>{const w=window as unknown as {chemez:Record<string,unknown>;usedPublik:boolean[]};w.usedPublik=[];
+    w.chemez.account=async()=>({method:'publik',google_ready:true,profile_complete:true});
     w.chemez.publikStatus=async()=>({base_url:'https://publikhq.com/api/v1',choice:'publik',signed_in:true,used_percent:42.4,plan:'Starter'});
     w.chemez.publikUse=async(use:boolean)=>{w.usedPublik.push(use);return {config:null,has_key:false,warning:''};};});
   await page.goto('/');
   await page.getByRole('button',{name:/Model settings/}).click();
-  await page.getByRole('radio',{name:/publik/i}).click();
+  // Publik is the only service for someone who signed in with it.
+  await expect(page.locator('.service-card .service-name')).toHaveText(['Publik']);
+  await expect(page.getByRole('tab',{name:/Image reader/})).toHaveCount(0);
   await expect(page.locator('.api-settings')).toContainText('used 42% of your Starter plan');
   await expect(page.getByLabel('API key',{exact:true})).toHaveCount(0);
   await expect(page.locator('.api-settings')).not.toContainText('$');
+});
+
+test('API window: Google accounts choose their own service and never see Publik',async({page})=>{
+  await mockDesktop(page);
+  await page.addInitScript(()=>{const w=window as unknown as {chemez:Record<string,unknown>};
+    w.chemez.account=async()=>({method:'google',google_ready:true,profile_complete:true});
+    w.chemez.publikStatus=async()=>({base_url:'https://publikhq.com/api/v1',choice:'publik',signed_in:true,used_percent:42.4,plan:'Starter'});});
+  await page.goto('/');
+  await page.getByRole('button',{name:/Model settings/}).click();
+  await expect(page.locator('.service-card .service-name')).toHaveText(['OpenRouter','Google Gemini','GitHub Models','NVIDIA','OpenAI','Anthropic','Ollama','Custom']);
+  await expect(page.locator('.api-settings')).not.toContainText(/publik/i);
+  await expect(page.getByRole('tab',{name:/Image reader/})).toBeVisible();
 });
 
 test('sign-in comes first, offers Google and publik, and cannot be skipped',async({page})=>{

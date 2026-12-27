@@ -45,3 +45,20 @@ def test_calculated_chlorine_isotope_envelope():
     assert '100.00' in table and '63.99' in table and '10.24' in table
     assert 'fragmentation' in table and 'z = +1' in table
     assert isotope_table('C201H404') is None
+
+
+def test_a_worded_problem_is_left_to_the_model():
+    from chemez.local_tools import answer
+    # ".+?" between the number and "in" once swallowed a whole van der Waals question, so the
+    # learner got "this local calculation could not be completed" instead of an answer.
+    for question in ['2.00 mol of a van der Waals gas (a = 1.36 L2 bar mol-2, b = 0.0319 L/mol) is in 5.00 L at 300 K. Find the pressure in bar',
+                     '0.50 mol of an ideal gas is held in a 2.0 L flask at 300 K. Give the pressure in atm',
+                     'A 25.0 mL sample of HCl is titrated to the endpoint in 18.2 mL']:
+        assert answer(question) is None
+
+
+def test_results_are_written_the_way_a_chemist_writes_them():
+    from chemez.local_tools import answer, significant
+    assert significant(253.3125) == '253.3' and significant(0.25) == '0.25' and significant(1000.0) == '1000'
+    assert '253.3 kPa' in answer('Convert 2.5 atm to kPa')
+    assert '98.08 g/mol' in answer('molar mass of H2SO4')
