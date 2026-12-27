@@ -26,20 +26,11 @@ jobs:
           - os: windows-latest
             arch: x64
             target: win-x64
-          - os: ubuntu-22.04
-            arch: x64
-            target: linux-x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     env:
-      # Linux gets neither certificate: it has no operating system signing, and its candidate is
-      # signed with the project's OpenPGP key instead. Naming each target explicitly keeps one
-      # platform's certificate from reaching another's job.
-      CSC_LINK: ${{ startsWith(matrix.target, 'mac') && secrets.MAC_CERT_P12_BASE64 || startsWith(matrix.target, 'win') && secrets.WIN_CERT_P12_BASE64 || '' }}
-      CSC_KEY_PASSWORD: ${{ startsWith(matrix.target, 'mac') && secrets.MAC_CERT_PASSWORD || startsWith(matrix.target, 'win') && secrets.WIN_CERT_PASSWORD || '' }}
-      LINUX_GPG_PRIVATE_KEY: ${{ startsWith(matrix.target, 'linux') && secrets.LINUX_GPG_PRIVATE_KEY || '' }}
-      LINUX_GPG_PASSPHRASE: ${{ startsWith(matrix.target, 'linux') && secrets.LINUX_GPG_PASSPHRASE || '' }}
-      LINUX_GPG_FINGERPRINT: ${{ vars.LINUX_GPG_FINGERPRINT }}
+      CSC_LINK: ${{ matrix.os != 'windows-latest' && secrets.MAC_CERT_P12_BASE64 || secrets.WIN_CERT_P12_BASE64 }}
+      CSC_KEY_PASSWORD: ${{ matrix.os != 'windows-latest' && secrets.MAC_CERT_PASSWORD || secrets.WIN_CERT_PASSWORD }}
       APPLE_ID: ${{ secrets.APPLE_ID }}
       APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -69,33 +60,13 @@ jobs:
       - run: npm run stage:engine
       - name: Package signed native installer (no publication)
         shell: bash
-        run: npx electron-builder --config release-config/public.cjs --publish never --${{ runner.os == 'macOS' && 'mac' || runner.os == 'Windows' && 'win' || 'linux' }} --${{ matrix.arch }}
+        run: npx electron-builder --config release-config/public.cjs --publish never --${{ runner.os == 'macOS' && 'mac' || 'win' }} --${{ matrix.arch }}
       - run: node scripts/notarize-installers.mjs
-      # An AppImage carries no operating system signature. The detached OpenPGP signature written
-      # here is what a Linux user checks, so it is made before the checks that verify it.
-      - name: Sign the Linux candidate
-        if: runner.os == 'Linux'
-        run: node scripts/sign-linux.mjs
-      - name: Installer checks
-        if: runner.os != 'Linux'
-        run: node scripts/smoke-installer.mjs
-      - name: Installer checks (Linux)
-        if: runner.os == 'Linux'
-        run: xvfb-run -a node scripts/smoke-installer.mjs
+      - run: node scripts/smoke-installer.mjs
       - run: npm run smoke:backend
-      - name: Packaged smokes
-        if: runner.os != 'Linux'
-        run: |
-          node scripts/smoke-electron.mjs --packaged
-          node scripts/smoke-dual-api.mjs --packaged
-          node scripts/smoke-about.mjs --packaged
-      # A headless runner has no display, and an unpacked build's sandbox helper is not setuid.
-      - name: Packaged smokes (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          xvfb-run -a node scripts/smoke-electron.mjs --packaged --no-sandbox
-          xvfb-run -a node scripts/smoke-dual-api.mjs --packaged --no-sandbox
-          xvfb-run -a node scripts/smoke-about.mjs --packaged --no-sandbox
+      - run: node scripts/smoke-electron.mjs --packaged
+      - run: node scripts/smoke-dual-api.mjs --packaged
+      - run: node scripts/smoke-about.mjs --packaged
       - run: npm run release:verify
       - name: Save installer and checksums
         uses: actions/upload-artifact@v4
@@ -105,9 +76,6 @@ jobs:
           path: |
             release/*.dmg
             release/*.exe
-            release/*.AppImage
-            release/*.AppImage.asc
-            release/ChemEZ-signing-key.asc
             test-results/release/artifacts.json
       - name: Save test and attribution evidence
         if: always()
@@ -151,13 +119,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION=$(node -p 'JSON.parse(require("fs").readFileSync("package.json")).version')
-          find candidates \( -name '*.dmg' -o -name '*.exe' -o -name '*.AppImage' \) > installers.txt
-          test "$(wc -l < installers.txt)" -eq 4
+          find candidates -name '*.dmg' -o -name '*.exe' > installers.txt
+          test "$(wc -l < installers.txt)" -eq 3
           git archive --format=tar.gz --output="ChemEZ-$VERSION-source.tar.gz" HEAD
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "ChemEZ $VERSION" --notes "Signed native candidates. See attached validation reports and checksums. Owner approval is required before publication."
           gh release upload "v$VERSION" "ChemEZ-$VERSION-source.tar.gz"
           while IFS= read -r file; do gh release upload "v$VERSION" "$file"; done < installers.txt
-          # The Linux candidate is the one with nothing for the operating system to check, so its
-          # detached signature and the public key go up beside it.
-          find candidates \( -name '*.AppImage.asc' -o -name 'ChemEZ-signing-key.asc' \) -print0 | while IFS= read -r -d '' file; do gh release upload "v$VERSION" "$file"; done
           for report in candidates/*/artifacts.json; do TARGET=$(basename "$(dirname "$report")"); cp "$report" "$TARGET-validation.json"; gh release upload "v$VERSION" "$TARGET-validation.json"; done

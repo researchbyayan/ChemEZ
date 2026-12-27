@@ -1,5 +1,4 @@
-import {readFile,writeFile,readdir,stat,mkdir,mkdtemp,rm} from 'node:fs/promises';
-import os from 'node:os';
+import {readFile,writeFile,readdir,stat,mkdir} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
@@ -11,11 +10,7 @@ const result={schemaVersion:1,platform:process.platform,arch:process.arch,versio
 function check(ok,message){result.checks.push({ok:!!ok,message});if(!ok)failures.push(message);}
 function run(exe,args){const r=spawnSync(exe,args,{encoding:'utf8'});return r.status===0;}
 if(mode==='--preflight'){
- // Linux has no platform certificate to present: its candidates are signed with the project's
- // OpenPGP key instead, so the inputs it needs are different ones.
- const signingInputs=process.platform==='linux'?['LINUX_GPG_PRIVATE_KEY','LINUX_GPG_PASSPHRASE']
-  :['CSC_LINK','CSC_KEY_PASSWORD',...(process.platform==='darwin'?['APPLE_ID','APPLE_APP_SPECIFIC_PASSWORD','APPLE_TEAM_ID']:[])];
- for(const name of signingInputs)check(!!process.env[name],'Signing input available: '+name);
+ for(const name of ['CSC_LINK','CSC_KEY_PASSWORD',...(process.platform==='darwin'?['APPLE_ID','APPLE_APP_SPECIFIC_PASSWORD','APPLE_TEAM_ID']:[])])check(!!process.env[name],'Signing input available: '+name);
  const reference=process.env.GITHUB_REF_NAME;
  if(reference)check(reference==='v'+pkg.version,'Release tag matches package version.');
  const dirty=spawnSync('git',['status','--porcelain','--untracked-files=normal'],{cwd:root,encoding:'utf8'});check(dirty.status===0&&!dirty.stdout.trim(),'Public candidates require a clean committed checkpoint.');
@@ -28,15 +23,12 @@ if(mode==='--readiness'){
 }
 if(mode==='--artifacts'){
  const directory=path.resolve(root,process.env.CHEMEZ_RELEASE_DIR||'release');
- const entries=await readdir(directory);
- const NAMES={darwin:['mac','.dmg'],win32:['win','.exe'],linux:['linux','.AppImage']};
- const [osName,ext]=NAMES[process.platform]||[];
- if(!osName)throw new Error('There is no release target for '+process.platform+'.');
- const installers=entries.filter(name=>name===`ChemEZ-${pkg.version}-${osName}-${process.arch}${ext}`);
+ const entries=await readdir(directory);const ext=process.platform==='darwin'?'.dmg':'.exe';
+ const installers=entries.filter(name=>name===`ChemEZ-${pkg.version}-${process.platform==='darwin'?'mac':'win'}-${process.arch}${ext}`);
  check(installers.length===1,'Exactly one correctly named installer for this native target.');
  async function bytes(dir){let total=0;for(const e of await readdir(dir,{withFileTypes:true})){const f=path.join(dir,e.name);total+=e.isDirectory()?await bytes(f):e.isSymbolicLink()?0:(await stat(f)).size;}return total;}
  for(const name of installers){const file=path.join(directory,name),data=await readFile(file);check(data.length<=250000000,'Installer ≤250,000,000 bytes: '+name);result.artifacts.push({name,bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')});}
- const appDir=process.platform==='darwin'?path.join(directory,process.arch==='arm64'?'mac-arm64':'mac','ChemEZ.app'):path.join(directory,process.platform==='win32'?'win-unpacked':'linux-unpacked');
+ const appDir=process.platform==='darwin'?path.join(directory,process.arch==='arm64'?'mac-arm64':'mac','ChemEZ.app'):path.join(directory,'win-unpacked');
  const resources=process.platform==='darwin'?path.join(appDir,'Contents/Resources'):path.join(appDir,'resources');
  let engine={mode:'invalid'};try{engine=readEngine(path.join(resources,'backend'));}catch(error){console.error(error.message);}
  check(engine.mode!=='invalid','App contains the bundled engine or a valid engine.json ('+engine.mode+' mode).');result.engine=engine;
@@ -57,19 +49,6 @@ if(mode==='--artifacts'){
    const script=`$s=Get-AuthenticodeSignature -LiteralPath '${file.replaceAll("'","''")}'; if($s.Status -ne 'Valid'){exit 1}`;
    check(run('powershell',['-NoProfile','-NonInteractive','-Command',script]),'Authenticode signature verifies: '+path.basename(file));
   }
- }else if(process.platform==='linux'){
-  // There is no operating system signature on Linux to assess. What the release promises a user
-  // instead is the detached OpenPGP signature written by scripts/sign-linux.mjs, so check that it
-  // verifies and record the fingerprint, which the owner compares with the published project key.
-  const home=await mkdtemp(path.join(os.tmpdir(),'chemez-verify-'));
-  try{
-   check(run('gpg',['--batch','--homedir',home,'--import',path.join(directory,'ChemEZ-signing-key.asc')]),'The signing key is published beside the installer.');
-   for(const name of installers)check(run('gpg',['--batch','--homedir',home,'--verify',path.join(directory,name+'.asc'),path.join(directory,name)]),'Detached OpenPGP signature verifies: '+name);
-   let signature={};try{signature=JSON.parse(await readFile(path.join(root,'test-results/release/linux-signature.json'),'utf8'));}catch{}
-   result.signingKey=signature.fingerprint;
-   const expected=(process.env.LINUX_GPG_FINGERPRINT||'').replaceAll(' ','').toUpperCase();
-   check(!!signature.fingerprint&&(!expected||expected===signature.fingerprint),'Signed with the expected project key.');
-  }finally{await rm(home,{recursive:true,force:true});}
  }
  result.installedBytes=await bytes(appDir);result.components={backend:await bytes(path.join(resources,'backend')),resources:await bytes(resources)};
 }
