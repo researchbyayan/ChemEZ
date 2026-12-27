@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {root} from './python-path.mjs';
-import {launchTimeout,waitForEngine} from './engine-mode.mjs';
+import {launchTimeout,waitForEngine,removeProfile} from './engine-mode.mjs';
 process.env.CHEMEZ_TEST_SKIP_PUBLIK='1'; // throwaway test profiles skip Sign in with publik
 const packaged=process.argv.includes('--packaged');
 const localOllama=process.argv.includes('--local-ollama');
@@ -165,5 +165,5 @@ try{
 }finally{
   if(instance)await instance.close();
   server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
-  await rm(profile,{recursive:true,force:true});
+  await removeProfile(profile);
 }

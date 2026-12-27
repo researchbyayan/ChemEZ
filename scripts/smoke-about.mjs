@@ -1,7 +1,7 @@
 import {_electron as electron,expect} from '@playwright/test';
 import {mkdtemp,rm,mkdir} from 'node:fs/promises';import {createServer} from 'node:http';import path from 'node:path';import os from 'node:os';
 import {root} from './python-path.mjs';
-import {launchTimeout,waitForEngine} from './engine-mode.mjs';
+import {launchTimeout,waitForEngine,removeProfile} from './engine-mode.mjs';
 process.env.CHEMEZ_TEST_SKIP_PUBLIK='1'; // throwaway test profiles skip Sign in with publik
 const profile=await mkdtemp(path.join(os.tmpdir(),'ChemEZ release QA ü '));const packaged=process.argv.includes('--packaged');
 const captureReadme=process.argv.includes('--capture-readme');
@@ -81,4 +81,4 @@ try{
  }
  if(errors.length)throw new Error(errors.join('\n'));console.log('About, offline credits/licenses, MIT, identifier safety, clipboard, header overlap and fading separator passed. Local fixture; no live model calls.');
 }
-}finally{await instance?.close().catch(()=>{});server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(profile,{recursive:true,force:true});}
+}finally{await instance?.close().catch(()=>{});server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await removeProfile(profile);}

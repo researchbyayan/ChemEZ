@@ -1,6 +1,7 @@
 // The packaged resources/backend folder holds either the whole chemistry engine ("bundled") or only
 // engine.json, which tells the app what to download on first launch ("download").
 import {existsSync,readFileSync,readdirSync} from 'node:fs';
+import {rm} from 'node:fs/promises';
 import path from 'node:path';
 
 export const engineBinary=process.platform==='win32'?'chemez-backend.exe':'chemez-backend';
@@ -73,3 +74,9 @@ export async function waitForEngine(page,executable){
   }
   throw new Error('The engine was not ready after the first launch: '+last);
 }
+
+// Removing a test profile that an app downloaded its engine into. Closing the window does not
+// mean the engine process it spawned has exited yet, and Windows refuses to unlink a running
+// executable: the packaged smoke passed its checks and then died tidying up after itself. Node
+// retries exactly these errors (EBUSY, EPERM and friends) with a linear backoff when asked to.
+export const removeProfile=directory=>rm(directory,{recursive:true,force:true,maxRetries:10,retryDelay:300});

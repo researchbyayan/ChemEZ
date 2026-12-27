@@ -129,3 +129,14 @@ test('emoji titles fit, bad bodies are refused, and errors reveal nothing',async
   assert.ok(log.some(([sql])=>sql==='ROLLBACK'));
   assert.ok(!JSON.stringify(seen.mock.calls.map(c=>c.arguments)).includes('secret'));
 });
+
+test('a saved key shows only its last four characters, and a short one shows none',async()=>{
+  // last4 is stored and returned unencrypted beside the ciphertext, so for a short value the
+  // "last four" would be most or all of the key itself. server/app.py draws the line at twelve
+  // characters and this half of the same feature has to agree with it.
+  process.env.KEY_ENCRYPTION_SECRET=Buffer.alloc(32,7).toString('base64');
+  const long=await (await call(a,'PUT','keys/chat/openai',{api_key:'sk-0123456789abcdef'})).json();
+  assert.equal(long.last4,'cdef');
+  const short=await (await call(a,'PUT','keys/chat/openai',{api_key:'sk-shortkey'})).json();
+  assert.equal(short.last4,'');
+});

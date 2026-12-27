@@ -20,7 +20,9 @@ function encryptApiKey(userId,slot,provider,apiKey){
   const encrypted=Buffer.concat([cipher.update(apiKey,'utf8'),cipher.final()]);
   const tag=cipher.getAuthTag();
   const ciphertext=Buffer.concat([encrypted,tag]);
-  const last4=apiKey.length>=4?apiKey.slice(-4):apiKey;
+  // Stored unencrypted beside the ciphertext, so it may never be most of the key. server/app.py
+  // draws the line at twelve characters; the two halves of this feature must agree.
+  const last4=apiKey.length>=12?apiKey.slice(-4):'';
   return {iv,ciphertext,last4};
 }
 function decryptApiKey(userId,slot,provider,iv,ciphertext){

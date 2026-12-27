@@ -566,16 +566,27 @@ ipcMain.handle('chemez:profile-save', async (event, raw) => {
 });
 const sessionFile=()=>path.join(app.getPath('userData'),'session.bin');
 let sessionExpired=false;
+// isEncryptionAvailable() answers whether the operating system offers a keychain, not whether this
+// app can actually use it: a locked keychain, or one whose key changed since the session was
+// written, still says yes. Encrypting a throwaway value and reading it back is the only honest
+// answer, and it keeps the app from leaving behind a session file that can never be read.
+let keychainWorks=null;
+function keychainUsable(){
+  if(keychainWorks!==null)return keychainWorks;
+  try{keychainWorks=!!safeStorage?.isEncryptionAvailable?.()&&safeStorage.decryptString(safeStorage.encryptString('probe'))==='probe';}
+  catch{keychainWorks=false;}
+  return keychainWorks;
+}
 async function writeSession(identity){
   try{
-    if(!identity||!safeStorage?.isEncryptionAvailable?.())return;
+    if(!identity||!keychainUsable())return;
     const encrypted=safeStorage.encryptString(JSON.stringify(identity));
     await fs.writeFile(sessionFile(),encrypted,{mode:0o600});
   }catch{/* session stays in memory only if OS keychain is unavailable */}
 }
 function readSession(){
   try{
-    if(!safeStorage?.isEncryptionAvailable?.())return null;
+    if(!keychainUsable())return null;
     const raw=require('node:fs').readFileSync(sessionFile());
     const data=JSON.parse(safeStorage.decryptString(raw));
     return data&&typeof data.subject==='string'&&typeof data.token==='string'&&Number.isFinite(data.expires)?data:null;

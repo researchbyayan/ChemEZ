@@ -4,7 +4,7 @@ import {mkdtemp,readFile,rm,mkdir} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {root} from './python-path.mjs';
-import {launchTimeout,waitForEngine} from './engine-mode.mjs';
+import {launchTimeout,waitForEngine,removeProfile} from './engine-mode.mjs';
 process.env.CHEMEZ_TEST_SKIP_PUBLIK='1'; // throwaway test profiles skip Sign in with publik
 const calls=[];
 const server=createServer((request,response)=>{
@@ -75,5 +75,5 @@ try{
  await page.screenshot({path:path.join(root,'test-results/app-shell-recovery.png')});
  console.log('Dual API smoke passed: settings, independent keys/models, real image transport, observation handoff, rendering, disable, and app-shell render-failure containment.');
 }finally{
- if(app)await app.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(profile,{recursive:true,force:true});
+ if(app)await app.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await removeProfile(profile);
 }

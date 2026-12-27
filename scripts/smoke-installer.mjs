@@ -1,6 +1,6 @@
 import {spawnSync} from 'node:child_process';import {_electron as electron} from '@playwright/test';
 import {readFile,readdir,mkdtemp,mkdir,writeFile,access,rm} from 'node:fs/promises';import os from 'node:os';import path from 'node:path';
-import {FIRST_LAUNCH_TIMEOUT,downloadsEngine,launchTimeout} from './engine-mode.mjs';
+import {FIRST_LAUNCH_TIMEOUT,downloadsEngine,launchTimeout,removeProfile} from './engine-mode.mjs';
 process.env.CHEMEZ_TEST_SKIP_PUBLIK='1'; // throwaway test profiles skip Sign in with publik
 const pkg=JSON.parse(await readFile('package.json','utf8')),root=process.cwd(),temporary=await mkdtemp(path.join(os.tmpdir(),'ChemEZ install QA ü '));
 const ext=process.platform==='darwin'?'.dmg':'.exe';const file=(await readdir('release')).find(f=>f===`ChemEZ-${pkg.version}-${process.platform==='darwin'?'mac':'win'}-${process.arch}${ext}`);if(!file)throw new Error('Native installer missing.');
@@ -28,4 +28,4 @@ try{
   const uninstall=(await readdir(installed)).find(f=>/^uninstall.*\.exe$/i.test(f));if(!uninstall)throw new Error('Uninstaller missing.');run(path.join(installed,uninstall),['/S']);let removed=false;for(let i=0;i<60;i++){try{await access(executable);}catch{removed=true;break;}await new Promise(resolve=>setTimeout(resolve,500));}if(!removed)throw new Error('Uninstaller did not finish.');await access(sentinel);report.checks.push('Uninstall preserves user data.');
   run(path.resolve('release',file),['/S','/D='+installed]);await access(sentinel);report.checks.push('Reinstallation preserves user data.');
  }else throw new Error('Release installer checks target macOS and Windows only.');
-}finally{await instance?.close().catch(()=>{});if(device)run('hdiutil',['detach',device]);await mkdir('test-results/release',{recursive:true});await writeFile('test-results/release/installer.json',JSON.stringify(report,null,2));await rm(temporary,{recursive:true,force:true});}
+}finally{await instance?.close().catch(()=>{});if(device)run('hdiutil',['detach',device]);await mkdir('test-results/release',{recursive:true});await writeFile('test-results/release/installer.json',JSON.stringify(report,null,2));await removeProfile(temporary);}
