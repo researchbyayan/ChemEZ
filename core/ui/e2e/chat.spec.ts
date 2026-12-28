@@ -438,6 +438,25 @@ test('first launch without a key goes from the level picker to API setup',async(
   await expect(page.getByRole('heading',{name:'Model & API'})).toBeVisible();
 });
 
+test('a trial guest who picks a level before the settings load sees no API setup, and no sign-out',async({page})=>{
+  await page.addInitScript(()=>{sessionStorage.setItem('fresh-launch','1');localStorage.removeItem('chemez-level');});
+  await mockDesktop(page);
+  await page.addInitScript(()=>{const w=window as unknown as {chemez:Record<string,(...args:unknown[])=>Promise<unknown>>;loaded:()=>void};const request=w.chemez.request;
+    const wait=new Promise<void>(done=>{w.loaded=done;});
+    w.chemez.request=async(...args)=>{if(args[0]==='getConfig')await wait;return request(...args);};
+    w.chemez.signOut=async()=>({ok:true});
+    w.chemez.account=async()=>({method:null,google_ready:true,trial:{left:5,started:false}});});
+  await page.goto('/');
+  await page.getByRole('radio',{name:/High school/}).click();
+  await page.evaluate(()=>(window as unknown as {loaded:()=>void}).loaded());
+  await expect(page.getByText('5 Free Questions Left')).toBeVisible();
+  await expect(page.locator('.composer-caption')).toBeVisible();await page.waitForTimeout(400);
+  await expect(page.getByRole('heading',{name:'Model & API'})).toHaveCount(0);
+  await page.locator('.trial-note').getByRole('button',{name:'Sign In'}).click();
+  await expect(page.getByRole('dialog',{name:'Sign in to ChemEZ'})).toBeVisible();
+  await expect(page.getByRole('button',{name:/Sign out of current account/i})).toHaveCount(0);
+});
+
 test('glass effects switch on and off from Settings',async({page})=>{
   await mockDesktop(page);await page.goto('/');
   const media=await page.context().newCDPSession(page);
