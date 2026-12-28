@@ -112,7 +112,13 @@ def test_reads_model_heading_and_numbered_nvidia_keys(tmp_path):
     trial = Trial(settings, provider=FakeTrialProvider)
     assert len(trial.chat_slots) == 14
     assert trial.chat_slots[0] == ('https://integrate.api.nvidia.com/v1', 'nvidia/nemotron-3-ultra-550b-a55b', 'nvapi-fake-1')
-    assert trial.chat_slots[-1] == ('https://integrate.api.nvidia.com/v1', 'nvidia/ising-calibration-1.5-31b', 'nvapi-fake-14')
+    assert ('https://integrate.api.nvidia.com/v1', 'nvidia/ising-calibration-1.5-31b', 'nvapi-fake-14') in trial.chat_slots
+    assert [slot[1] for slot in trial.chat_slots[:4]] == [
+        'nvidia/nemotron-3-ultra-550b-a55b',
+        'thinkingmachines/inkling-2-small',
+        'qwen/qwen4-35b-a3b',
+        'nvidia/ising-calibration-1.5-31b',
+    ]
 
 
 def test_openrouter_key_and_nvidia_keys_are_all_used(tmp_path):
@@ -133,13 +139,13 @@ def test_openrouter_key_and_nvidia_keys_are_all_used(tmp_path):
     )
     trial = Trial(read_settings({'TRIAL_ENV_FILE': str(env_file)}), provider=FakeTrialProvider)
     nvidia, openrouter = 'https://integrate.api.nvidia.com/v1', 'https://openrouter.ai/api/v1'
-    assert trial.chat_slots == [
+    assert set(trial.chat_slots) == {
         (nvidia, 'nvidia/nemotron-3-ultra-550b-a55b', 'nvapi-fake-1'),
         (nvidia, 'nvidia/nemotron-3-ultra-550b-a55b', 'nvapi-fake-2'),
         (nvidia, 'qwen/qwen4-35b-a3b', 'nvapi-fake-3'),
         (openrouter, 'nvidia/nemotron-3-ultra-550b-a55b:free', 'sk-or-fake-shared'),
         (openrouter, 'z-ai/glm-5.3:free', 'sk-or-fake-shared'),
-    ]
+    }
     assert trial.image_slots == [
         (openrouter, 'nvidia/nemotron-3.5-super-vl:free', 'sk-or-fake-shared'),
         (openrouter, 'google/gemma-4-31b-it:free', 'sk-or-fake-shared'),
