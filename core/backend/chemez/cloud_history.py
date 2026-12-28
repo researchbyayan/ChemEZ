@@ -175,6 +175,42 @@ class CloudHistory:
             self.first_key_pull.set()
         self.worker = asyncio.create_task(self.sync())
 
+    def adopt_earlier(self, earlier):
+        """Move chats saved before accounts existed into this account, once, and queue them for its backup.
+
+        The first account to ask owns them, so they never reach the next person who signs in. The originals are
+        removed only when every message is safely on disk here.
+        """
+        old, subject = earlier.db, self.store.directory.name
+        with old:
+            old.execute('CREATE TABLE IF NOT EXISTS earlier_chats(id INTEGER PRIMARY KEY CHECK(id=1), subject TEXT NOT NULL)')
+        chats = old.execute('SELECT ' + FIELDS + ' FROM conversations').fetchall()
+        if not chats:
+            return 0
+        with old:
+            old.execute('INSERT OR IGNORE INTO earlier_chats VALUES (1,?)', (subject,))
+        if old.execute('SELECT subject FROM earlier_chats').fetchone()[0] != subject:
+            return 0
+        columns = 'id,conversation_id,role,content,created,response_style,follow_ups'
+        messages = old.execute('SELECT ' + columns + ' FROM messages ORDER BY rowid').fetchall()
+        with self.db:
+            for chat in chats:
+                self.db.execute('INSERT OR IGNORE INTO conversations (' + FIELDS + ') VALUES (?,?,?,?,?,?)', chat)
+                self.db.execute("INSERT OR IGNORE INTO sync_queue VALUES (?,'put',1)", (chat[0],))
+            for message in messages:
+                self.db.execute('INSERT OR IGNORE INTO messages (' + columns + ') VALUES (?,?,?,?,?,?,?)', message)
+                self.db.execute('INSERT OR IGNORE INTO message_search VALUES (?,?,?)', (message[0], message[1], self.store.searchable(json.loads(message[3]))))
+        kept_chats = {row[0] for row in self.db.execute('SELECT id FROM conversations')}
+        kept_messages = {row[0] for row in self.db.execute('SELECT id FROM messages')}
+        if not {chat[0] for chat in chats} <= kept_chats or not {message[0] for message in messages} <= kept_messages:
+            return 0
+        if self.db.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()[0]:
+            return 0  # not all written to the main file yet; the next start finishes this
+        with old:
+            for table in ('message_search', 'messages', 'conversations'):
+                old.execute('DELETE FROM ' + table)
+        return len(chats)
+
     def _key_names(self):
         return list(self.vault.names()) if self.sync_keys and hasattr(self.vault, 'names') else []
 

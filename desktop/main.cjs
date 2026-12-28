@@ -470,12 +470,19 @@ function signedInNow(){
   const method=readAccount()?.method;
   return method==='publik'||(!!method&&!!googleIdentity);
 }
+// Chats saved by versions without accounts move to the first account here, once its About You is accepted.
+// They stay where they are if this fails, and the next sign-in or start tries again.
+async function adoptEarlierChats(){await callBackend('POST','/history/adopt').catch(()=>{});}
 // Calls are made one after another, so a token refresh can never re-open the chats of someone who just signed out.
 let historySession={},historyTurn=Promise.resolve();
 function setHistorySession(payload,current=()=>true){
   const turn=historyTurn.then(async()=>{
     for(let attempt=0;current();attempt++){
-      try{await callBackend('POST','/history/session',payload);historySession=payload;return;}
+      try{
+        await callBackend('POST','/history/session',payload);historySession=payload;
+        if(payload.subject&&accountData.readProfile(payload.subject))await adoptEarlierChats();
+        return;
+      }
       // A stopped answer takes a moment to let go of the chat store.
       catch(error){if(attempt>=20||!/Finish the current answer/.test(String(error?.message)))throw error;await new Promise(r=>setTimeout(r,250));}
     }
@@ -530,6 +537,7 @@ async function pullProfileFromCloud(){
     if(p&&typeof p.name==='string'&&Number.isInteger(p.birth_year)&&p.consent_version){
       if(accountSubject!==subject)return null;
       await accountData.writeProfile(subject,p);
+      await adoptEarlierChats();
       return p;
     }
   }catch{}
@@ -573,6 +581,7 @@ ipcMain.handle('chemez:profile-save', async (event, raw) => {
   const profile={name,birth_year:birthYear,country,...(school?{school}:{}),level,consent_version:consentVersion,consent_at:consentAt,updates_opt_in:updatesOptIn};
   if(!accountSubject)return {ok:false,message:'Sign in again to save your profile.'};
   await accountData.writeProfile(accountSubject,profile);
+  await adoptEarlierChats();
   void pushProfileToCloud(profile);
   return {ok:true};
 });

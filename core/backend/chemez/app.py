@@ -251,6 +251,13 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
             await previous.close()
         return {'ok':True}
 
+    @app.post('/history/adopt')
+    async def adopt_earlier_chats():
+        # Desktop only, once the account's About You is accepted: a refused account is erased with everything in it.
+        if app.state.busy:
+            raise HTTPException(409,'Finish the current answer first.')
+        return {'adopted':cloud.adopt_earlier(settings_store) if cloud else 0}
+
     lookup = Lookup(Cache(str(Path(directory)/'compounds.sqlite3')))
     app.state.store, app.state.vault, app.state.busy, app.state.cloud = store, vault, False, None
     key_reads={}

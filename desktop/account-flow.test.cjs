@@ -36,6 +36,7 @@ global.fetch=async(url,init={})=>{
   if(route==='/config'&&method==='PUT'){const {api_key,...config}=body;backend.config=config;if(api_key){backend.keys[name(config)]=api_key;save();backend.keyChanges?.push(backend.session);}}
   if(route==='/credentials'){delete backend.keys[name(backend.config)];save();backend.keyChanges?.push(backend.session);}
   if(route==='/config'||route==='/credentials'){const has=!!(backend.config&&backend.keys[name(backend.config)]);return Response.json({config:backend.config,has_key:has,ready:has,vision_config:null,saved_keys:{}});}
+  if(route==='/history/adopt'){backend.log.push('adopt '+(backend.session||'none'));return Response.json({adopted:0});}
   if(route==='/conversations')return Response.json((backend.chats[backend.session]||[]).map(id=>({id})));
   if(method==='DELETE'){const id=route.split('/').pop();backend.chats[backend.session]=backend.chats[backend.session].filter(chat=>chat!==id);return Response.json({ok:true});}
   throw new Error('Unexpected backend call '+method+' '+route);
@@ -146,6 +147,19 @@ test('an under-13 is signed out and leaves nothing; editing an existing profile 
   await signIn(B);await call('chemez:profile-save',profile);
   const edit=await call('chemez:profile-save',{...profile,birth_year:new Date().getFullYear()-10});
   assert.equal(edit.blocked,true);assert.equal(edit.signed_out,undefined);assert.equal((await call('chemez:account')).method,'email');
+});
+test('chats from before accounts move only after About you is accepted, never for someone under 13',async()=>{
+  const person='11111111-2222-3333-4444-555555555555';
+  await signIn(person);
+  assert.equal(backend.log.filter(line=>line.startsWith('adopt')).length,0);
+  assert.equal((await call('chemez:profile-save',{...profile,birth_year:new Date().getFullYear()-10})).blocked,true);
+  assert.equal(backend.log.filter(line=>line.startsWith('adopt')).length,0);
+  await signIn(person);
+  assert.equal((await call('chemez:profile-save',profile)).ok,true);
+  assert.deepEqual(backend.log.filter(line=>line.startsWith('adopt')),['adopt '+person]);
+  // A later sign-in tries again, in case the first move could not finish.
+  await call('chemez:sign-out');await signIn(person);
+  assert.equal(backend.log.filter(line=>line==='adopt '+person).length,2);
 });
 test('a browser sign-in can be cancelled, and signed-out screens list no chats',async()=>{
   const pending=call('chemez:sign-in','google');await call('chemez:sign-in-cancel');
