@@ -16,7 +16,8 @@ async function aboutYou(page:Page){
   await page.getByLabel(/country/i).selectOption({label:'Canada'});
   await page.getByRole('checkbox').first().check();
   await page.getByRole('button',{name:/continue|save|start/i}).last().click();
-  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  // The service setup window opens next by itself, so wait for this window to go, not for every window.
+  await expect(page.getByLabel(/birth year|year of birth/i)).toHaveCount(0);
 }
 async function signIn(page:Page,email:string){
   await page.goto('/chemez/');
