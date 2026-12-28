@@ -761,18 +761,28 @@ ipcMain.handle('chemez:sign-in', async (event, method, credentials) => {
     const offline=e?.message==='fetch failed'||e?.name==='TimeoutError';
     return {ok:false,...(typeof e?.code==='string'?{code:e.code}:{}),message:offline?'ChemEZ needs internet to sign in. Check your connection and try again.':e?.message||'Sign-in did not finish. Try again.'};
   }
-  // Nothing about the previous account changes until the backend has opened the new one.
+  // If the new account cannot be opened, the previous one gets its keys and backup back (reopenAccount).
+  const previous=historySession;
   try{
     // The engine may still be downloading: Cancel, or choosing another method, ends the wait.
     try{await orAborted(backendReady,attempt.signal);}
     catch(e){if(attempt.signal.aborted)return {ok:false,code:'CANCELLED',message:'Sign-in was cancelled.'};throw e;}
     activeRequest?.abort();
-    await setHistorySession(historyPayload);
+    // The backend's one key store changes hands while no other account's backup is open, so clearing one
+    // person's keys never deletes them from their backup and they are never sent to the next person's.
+    let switched=false;
+    if(historyPayload.subject){
+      if(previous.subject&&previous.subject!==historyPayload.subject)await setHistorySession({});
+      switched=true;
+    }
+    try{
+      if(switched)await accountData.switchKeys(historyPayload.subject);
+      await setHistorySession(historyPayload);
+    }catch(e){if(switched)await reopenAccount(previous);throw e;}
   }catch(e){return {ok:false,message:e?.message||'Sign-in did not finish. Try again.'};}
   try{
     clearTimeout(refreshTimer);
     googleIdentity=identity;accountSubject=historyPayload.subject||null;sessionExpired=false;signInOffline=false;
-    if(accountSubject)await accountData.switchKeys(accountSubject);
     await matchServiceToSignIn(method);
     if(identity)await writeSession(identity);else await clearSession();
     await writeAccount({method,subject:accountSubject});
@@ -784,6 +794,12 @@ ipcMain.handle('chemez:sign-in', async (event, method, credentials) => {
     return {ok:false,signed_out:true,message:'Sign-in did not finish. Try again.'};
   }
 });
+// A sign-in that did not finish: give the earlier account back its keys and backup, or sign out if that fails too.
+async function reopenAccount(previous){
+  try{
+    if(previous.subject){await accountData.switchKeys(previous.subject);await setHistorySession(previous);}
+  }catch{await endSession();}
+}
 // Returning Google and email users: use the saved session, renewing it first when it has run out.
 async function restoreSession(){
   let identity=readSession();
@@ -797,8 +813,9 @@ async function restoreSession(){
   }
   if(identity.expires<=Date.now()){sessionExpired=true;return clearSession();}
   try{
-    await setHistorySession({subject:identity.subject,token:identity.token});
+    // Keys first, so the account's backup only ever sees that account's keys.
     await accountData.switchKeys(identity.subject);
+    await setHistorySession({subject:identity.subject,token:identity.token});
     await matchServiceToSignIn('google');
     googleIdentity=identity;accountSubject=identity.subject;
     scheduleRefresh();
@@ -823,7 +840,7 @@ else {
     if(!skipGate&&savedMethod==='publik'){
       gate=gate.then(()=>publik.ensureSignedIn(publikUI)).then(async publikSession=>{
         const session=publikHistorySession(publikSession);
-        if(session){await setHistorySession(session);await accountData.switchKeys(session.subject);accountSubject=session.subject;}
+        if(session){await accountData.switchKeys(session.subject);await setHistorySession(session);accountSubject=session.subject;}
         await matchServiceToSignIn('publik');
       }).catch(()=>{});
     }else if(!skipGate&&(savedMethod==='google'||savedMethod==='email'))gate=gate.then(restoreSession);

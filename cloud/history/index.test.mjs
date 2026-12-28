@@ -8,12 +8,22 @@ import {generateKeyPair,exportJWK,SignJWT} from 'jose';
 
 Object.assign(process.env,{DATABASE_URL:'postgres://fake',AWS_ENDPOINT_URL_S3:'https://storage.test',AWS_REGION:'x',NEON_AUTH_BASE_URL:'https://auth.test/db/auth',NEON_AUTH_JWKS_URL:'https://auth.test/jwks'});
 const A='aaaaaaaa-1111-1111-1111-111111111111',B='bbbbbbbb-1111-1111-1111-111111111111',ID='cccccccc-1111-1111-1111-111111111111';
-let rows,files,shared,log,fault,wallets,publikStatus,jwksDown;
-beforeEach(()=>{rows=new Map();files=new Map();shared=[];log=[];fault=null;wallets={};publikStatus=200;jwksDown=false;});
+let rows,files,shared,log,fault,wallets,publikStatus,jwksDown,keys,tableCreates=0;
+beforeEach(()=>{rows=new Map();files=new Map();shared=[];log=[];fault=null;wallets={};publikStatus=200;jwksDown=false;keys=new Map();});
+// The key backup table, kept apart from the chat rows. Stores exactly what the function sends.
+function keyQuery(sql,values){
+  const [ns,name,iv,ciphertext]=values;
+  if(sql.startsWith('CREATE TABLE')){tableCreates++;return {rows:[],rowCount:0};}
+  if(sql.startsWith('INSERT INTO')){keys.set(ns+'|'+name,{namespace:ns,name,iv,ciphertext});return {rows:[],rowCount:1};}
+  const mine=[...keys.values()].filter(r=>r.namespace===ns&&(name===undefined||r.name===name));
+  if(sql.startsWith('DELETE FROM')){for(const r of mine)keys.delete(r.namespace+'|'+r.name);return {rows:[],rowCount:mine.length};}
+  return {rows:mine.map(r=>({...r})),rowCount:mine.length};
+}
 
 function query(sql,values=[]){
   log.push([sql,values]);
   if(fault?.(sql))throw Object.assign(new Error('secret row contents'),{code:'XX000'});
+  if(typeof sql==='string'&&sql.includes('chemez_backup.key_backup'))return keyQuery(sql,values);
   const [ns,id]=values,mine=[...rows.values()].filter(r=>r.namespace===ns&&(id===undefined||r.id===id));
   if(sql.startsWith('INSERT INTO chemez_backup')){const [namespace,cid,title,updated,pinned,archived,digest]=values;rows.set(namespace+cid,{namespace,id:cid,title,updated,pinned,archived,digest});}
   else if(sql.startsWith('DELETE FROM chemez_backup'))for(const r of mine)rows.delete(r.namespace+r.id);
@@ -139,4 +149,89 @@ test('a saved key shows only its last four characters, and a short one shows non
   assert.equal(long.last4,'6789');
   const short=await (await call(a,'PUT','keys/chat/openai',{api_key:'sk-test-s'})).json();
   assert.equal(short.last4,'');
+});
+
+const SECRET=Buffer.alloc(32,9).toString('base64');
+test('a backed-up key comes back to its owner, stored only as ciphertext, and the table is made once',async()=>{
+  process.env.KEY_ENCRYPTION_SECRET=SECRET;
+  const put=await call(a,'PUT','key-backup',{name:'openai:chat',secret:'sk-fake-one'});
+  assert.equal(put.status,204);assert.equal(put.headers.get('cache-control'),'no-store');
+  assert.equal((await call(a,'PUT','key-backup',{name:'openai:chat',secret:'sk-fake-two'})).status,204);
+  await call(a,'PUT','key-backup',{name:'anthropic',secret:'sk-fake-three'});
+  const got=await call(a,'GET','key-backup');
+  assert.equal(got.headers.get('cache-control'),'no-store');
+  assert.deepEqual(await got.json(),{'openai:chat':'sk-fake-two',anthropic:'sk-fake-three'});
+  const row=keys.get('user:'+A+'|openai:chat');
+  assert.equal(row.iv.length,12);
+  assert.ok(!row.ciphertext.toString('utf8').includes('sk-fake'));
+  assert.ok(!JSON.stringify(log).includes('sk-fake'));
+  // A fresh IV every time: the same secret never seals to the same bytes.
+  await call(a,'PUT','key-backup',{name:'again',secret:'sk-fake-two'});
+  assert.ok(!keys.get('user:'+A+'|again').iv.equals(row.iv));
+  // Account deletion earlier in this file already made it; no request since has tried again.
+  assert.equal(tableCreates,1);
+});
+test('a backed-up key is sealed to its owner and name, so nobody else can read it',async()=>{
+  process.env.KEY_ENCRYPTION_SECRET=SECRET;
+  wallets={pk_one:{claim_state:'claimed',account:{handle:'ann'}}};
+  await call(a,'PUT','key-backup',{name:'openai',secret:'sk-fake-a'});
+  await call('pk_one','PUT','key-backup',{name:'openai',secret:'sk-fake-p'});
+  assert.deepEqual(await (await call(b,'GET','key-backup')).json(),{});
+  assert.deepEqual(await (await call('pk_one','GET','key-backup')).json(),{openai:'sk-fake-p'});
+  await call(b,'DELETE','key-backup?name=openai');
+  assert.deepEqual(await (await call(a,'GET','key-backup')).json(),{openai:'sk-fake-a'});
+  // Copying A's row under B's account, or under another name, fails to open: GCM checks the owner and name.
+  const stolen=keys.get('user:'+A+'|openai');
+  keys.set('user:'+B+'|openai',{...stolen,namespace:'user:'+B});
+  const seen=mock.method(console,'error',()=>{});
+  try{
+    assert.equal((await call(b,'GET','key-backup')).status,503);
+    keys.delete('user:'+B+'|openai');
+    keys.set('user:'+A+'|renamed',{...stolen,name:'renamed'});
+    assert.equal((await call(a,'GET','key-backup')).status,503);
+    assert.ok(!JSON.stringify(seen.mock.calls.map(c=>c.arguments)).includes('sk-fake'));
+  }finally{seen.mock.restore();}
+});
+test('deleting one backed-up key leaves the others',async()=>{
+  process.env.KEY_ENCRYPTION_SECRET=SECRET;
+  await call(a,'PUT','key-backup',{name:'one',secret:'sk-fake-1'});
+  await call(a,'PUT','key-backup',{name:'two',secret:'sk-fake-2'});
+  const gone=await call(a,'DELETE','key-backup?name=one');
+  assert.equal(gone.status,204);assert.equal(gone.headers.get('cache-control'),'no-store');
+  assert.equal((await call(a,'DELETE','key-backup?name=one')).status,204);
+  assert.deepEqual(await (await call(a,'GET','key-backup')).json(),{two:'sk-fake-2'});
+  assert.equal((await call(a,'DELETE','key-backup')).status,400);
+  assert.equal((await call(a,'POST','key-backup',{name:'x',secret:'y'})).status,405);
+});
+test('bad key backup bodies are refused and store nothing',async()=>{
+  process.env.KEY_ENCRYPTION_SECRET=SECRET;
+  for(const bad of [{},{name:'x'},{secret:'y'},{name:'',secret:'y'},{name:'x',secret:''},{name:'x'.repeat(401),secret:'y'},{name:'x',secret:'y'.repeat(4001)},{name:7,secret:'y'},{name:'x',secret:{}},{name:'a\0b',secret:'y'},null,'text',['x','y']])
+    assert.equal((await call(a,'PUT','key-backup',bad)).status,400,JSON.stringify(bad));
+  assert.equal((await call(a,'PUT','key-backup')).status,400);
+  assert.equal((await app.fetch(new Request('https://f.test/key-backup',{method:'PUT',body:'{not json',headers:{authorization:'Bearer '+a}}))).status,400);
+  assert.equal((await call(a,'PUT','key-backup',{name:'x',secret:'y'},{'content-length':'65537'})).status,413);
+  assert.equal(keys.size,0);
+  assert.equal((await call(a,'PUT','key-backup',{name:'x'.repeat(400),secret:'y'.repeat(4000)})).status,204);
+  assert.equal((await call(undefined,'GET','key-backup')).status,401);
+});
+test('without the server secret, key backup waits while everything else keeps working',async()=>{
+  delete process.env.KEY_ENCRYPTION_SECRET;
+  try{
+    for(const [method,path,body] of [['GET','key-backup'],['PUT','key-backup',{name:'x',secret:'y'}],['DELETE','key-backup?name=x']]){
+      const res=await call(a,method,path,body);
+      assert.equal(res.status,503);assert.ok(res.headers.get('retry-after'));assert.equal(res.headers.get('cache-control'),'no-store');
+    }
+    assert.equal(keys.size,0);
+    assert.equal((await call(a,'PUT',undefined,chat())).status,204);
+    assert.equal((await call(a,'DELETE','account')).status,204);
+  }finally{process.env.KEY_ENCRYPTION_SECRET=SECRET;}
+});
+test('deleting the account clears its backed-up keys and nobody else\'s',async()=>{
+  process.env.KEY_ENCRYPTION_SECRET=SECRET;
+  await call(a,'PUT','key-backup',{name:'openai',secret:'sk-fake-a'});
+  await call(b,'PUT','key-backup',{name:'openai',secret:'sk-fake-b'});
+  assert.equal((await call(a,'DELETE','account')).status,204);
+  assert.deepEqual([...keys.keys()],['user:'+B+'|openai']);
+  assert.deepEqual(await (await call(a,'GET','key-backup')).json(),{});
+  assert.deepEqual(await (await call(b,'GET','key-backup')).json(),{openai:'sk-fake-b'});
 });

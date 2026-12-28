@@ -36,6 +36,32 @@ function decryptApiKey(userId,slot,provider,iv,ciphertext){
   return Buffer.concat([decipher.update(encrypted),decipher.final()]).toString('utf8');
 }
 
+// Key backup: each person's own AI service keys, sealed to their account and to the key's name.
+const keyBackupTable='chemez_backup.key_backup';
+const KEY_BACKUP_SQL='CREATE TABLE IF NOT EXISTS '+keyBackupTable+' (namespace TEXT NOT NULL, name TEXT NOT NULL, iv BYTEA NOT NULL, ciphertext BYTEA NOT NULL, updated TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (namespace, name))';
+const MAX_KEY_BODY=65536;
+let keyBackupReady;
+// Once per running copy. A failed attempt is forgotten so the next request tries again.
+function ensureKeyBackup(){
+  keyBackupReady??=db.query(KEY_BACKUP_SQL).catch(error=>{keyBackupReady=undefined;throw error;});
+  return keyBackupReady;
+}
+const validKeyName=name=>typeof name==='string'&&name.length>=1&&name.length<=400&&!name.includes('\0');
+function sealBackup(owner,name,secret){
+  const iv=randomBytes(12);
+  const cipher=createCipheriv('aes-256-gcm',encryptionKey(),iv);
+  cipher.setAAD(Buffer.from(`${owner}|${name}`,'utf8'));
+  return {iv,ciphertext:Buffer.concat([cipher.update(secret,'utf8'),cipher.final(),cipher.getAuthTag()])};
+}
+function openBackup(owner,name,iv,ciphertext){
+  const buf=Buffer.from(ciphertext);
+  if(buf.length<16)throw new Error('Corrupt key.');
+  const decipher=createDecipheriv('aes-256-gcm',encryptionKey(),Buffer.from(iv));
+  decipher.setAAD(Buffer.from(`${owner}|${name}`,'utf8'));
+  decipher.setAuthTag(buf.subarray(buf.length-16));
+  return Buffer.concat([decipher.update(buf.subarray(0,buf.length-16)),decipher.final()]).toString('utf8');
+}
+
 const db=new Pool({connectionString:process.env.DATABASE_URL,max:3});
 attachDatabasePool(db);
 const storage=new S3Client({endpoint:process.env.AWS_ENDPOINT_URL_S3,region:process.env.AWS_REGION,forcePathStyle:true});
@@ -129,6 +155,7 @@ async function handle(request){
     return retryLater();
   }
   const url=new URL(request.url);
+  if(url.pathname.endsWith('/key-backup'))return keyBackup(request,url,owner);
   if(url.pathname.endsWith('/profile')){
     const userId=owner.startsWith('user:')?owner.slice(5):owner;
     if(request.method==='GET'){
@@ -178,8 +205,10 @@ async function handle(request){
   if(url.pathname.endsWith('/account')){
     const userId=owner.startsWith('user:')?owner.slice(5):owner;
     if(request.method==='DELETE'){
+      await ensureKeyBackup();
       await locked(owner,async client=>{
         await client.query('DELETE FROM '+table+' WHERE namespace=$1',[owner]);
+        await client.query('DELETE FROM '+keyBackupTable+' WHERE namespace=$1',[owner]);
         for(const name of ['api_keys','app_profiles','profiles','usage'])await client.query('DELETE FROM shared.'+name+' WHERE user_id=$1',[userId]);
       });
       // Fails the request if files remain, so the caller knows to repeat it.
@@ -289,6 +318,41 @@ async function handle(request){
   if(outcome.conflict)return new Response(null,{status:409,headers:{'ETag':`"${outcome.conflict}"`,'Cache-Control':'no-store'}});
   if(outcome.replaced)await sweep(owner,id).catch(error=>report('old version not removed',error));
   return new Response(null,{status:204,headers:{'ETag':`"${digest}"`,'Cache-Control':'no-store'}});
+}
+
+// Bodies and keys are never logged: errors reach report() as a name and code only.
+async function keyBackup(request,url,owner){
+  const noStore={'Cache-Control':'no-store'};
+  const refuse=status=>new Response(null,{status,headers:noStore});
+  if(!['GET','PUT','DELETE'].includes(request.method))return refuse(405);
+  // Without the server's secret nothing can be sealed or opened; the rest of the service carries on.
+  try{encryptionKey();}catch{return retryLater();}
+  if(request.method==='GET'){
+    await ensureKeyBackup();
+    const found=await db.query('SELECT name,iv,ciphertext FROM '+keyBackupTable+' WHERE namespace=$1 ORDER BY name',[owner]);
+    const keys={};
+    for(const row of found.rows)keys[row.name]=openBackup(owner,row.name,row.iv,row.ciphertext);
+    return Response.json(keys,{headers:noStore});
+  }
+  if(request.method==='DELETE'){
+    const name=url.searchParams.get('name');
+    if(!validKeyName(name))return refuse(400);
+    await ensureKeyBackup();
+    await db.query('DELETE FROM '+keyBackupTable+' WHERE namespace=$1 AND name=$2',[owner,name]);
+    return refuse(204);
+  }
+  if(Number(request.headers.get('content-length'))>MAX_KEY_BODY)return refuse(413);
+  if(!request.body)return refuse(400);
+  const parts=[];let length=0;
+  for await(const chunk of request.body){length+=chunk.length;if(length>MAX_KEY_BODY)return refuse(413);parts.push(chunk);}
+  let body;
+  try{body=JSON.parse(Buffer.concat(parts).toString('utf8'));}catch{return refuse(400);}
+  const name=body?.name,secret=body?.secret;
+  if(!validKeyName(name)||typeof secret!=='string'||secret.length<1||secret.length>4000)return refuse(400);
+  const {iv,ciphertext}=sealBackup(owner,name,secret);
+  await ensureKeyBackup();
+  await db.query('INSERT INTO '+keyBackupTable+' (namespace,name,iv,ciphertext,updated) VALUES ($1,$2,$3,$4,now()) ON CONFLICT (namespace,name) DO UPDATE SET iv=excluded.iv,ciphertext=excluded.ciphertext,updated=now()',[owner,name,iv,ciphertext]);
+  return refuse(204);
 }
 
 export default {async fetch(request){

@@ -31,9 +31,10 @@ global.fetch=async(url,init={})=>{
   const route=String(url).slice('undefined'.length);
   const name=config=>config.provider+':'+(config.endpoint||'');
   const save=()=>fs.writeFileSync(file('credentials.json'),JSON.stringify(backend.keys));
-  if(route==='/history/session'){backend.log.push('session '+(body.subject||'none'));if(backend.sessionError)return Response.json({detail:backend.sessionError},{status:backend.sessionStatus||409});backend.session=body.subject||null;return Response.json({ok:true});}
-  if(route==='/config'&&method==='PUT'){const {api_key,...config}=body;backend.config=config;if(api_key){backend.keys[name(config)]=api_key;save();}}
-  if(route==='/credentials'){delete backend.keys[name(backend.config)];save();}
+  if(route==='/history/session'){backend.log.push('session '+(body.subject||'none'));if(backend.sessionError&&(!backend.refuse||backend.refuse===body.subject))return Response.json({detail:backend.sessionError},{status:backend.sessionStatus||409});backend.session=body.subject||null;return Response.json({ok:true});}
+  // Whose backup is open each time the key store changes: the backend backs keys up to that account.
+  if(route==='/config'&&method==='PUT'){const {api_key,...config}=body;backend.config=config;if(api_key){backend.keys[name(config)]=api_key;save();backend.keyChanges?.push(backend.session);}}
+  if(route==='/credentials'){delete backend.keys[name(backend.config)];save();backend.keyChanges?.push(backend.session);}
   if(route==='/config'||route==='/credentials'){const has=!!(backend.config&&backend.keys[name(backend.config)]);return Response.json({config:backend.config,has_key:has,ready:has,vision_config:null,saved_keys:{}});}
   if(route==='/conversations')return Response.json((backend.chats[backend.session]||[]).map(id=>({id})));
   if(method==='DELETE'){const id=route.split('/').pop();backend.chats[backend.session]=backend.chats[backend.session].filter(chat=>chat!==id);return Response.json({ok:true});}
@@ -87,6 +88,30 @@ test('a switch the backend refuses keeps the earlier account in every way',async
   backend.sessionError=null;
   assert.equal(backend.session,A);assert.equal((await call('chemez:profile-get')).name,'Ayan');
   assert.equal(JSON.parse(fs.readFileSync(file('account.json'))).subject,A);
+});
+test('keys change hands while no other account’s backup is open, so they never reach it',async()=>{
+  const save=key=>fetch('undefined/config',{method:'PUT',body:JSON.stringify({provider:'openai',endpoint:'',model:'m',api_key:key})});
+  await signIn(B);await save('key-b');await call('chemez:sign-out');
+  await signIn(A);await save('key-a');
+  backend.keyChanges=[];
+  assert.equal((await signIn(B)).ok,true);  // straight from A to B
+  assert.ok(backend.keyChanges.length>=2);
+  assert.ok(backend.keyChanges.every(owner=>owner===null),String(backend.keyChanges));
+  assert.equal(backend.keys['openai:'],'key-b');assert.equal(backend.session,B);
+  backend.keyChanges=[];await call('chemez:sign-out');
+  assert.equal((await signIn(A)).ok,true);  // after signing out
+  assert.ok(backend.keyChanges.length>=2&&backend.keyChanges.every(owner=>owner===null),String(backend.keyChanges));
+  assert.equal(backend.keys['openai:'],'key-a');assert.equal(backend.session,A);
+});
+test('when the new account cannot be opened, the earlier one gets its keys and backup back',async()=>{
+  await signIn(A);await call('chemez:profile-save',profile);
+  await fetch('undefined/config',{method:'PUT',body:JSON.stringify({provider:'openai',endpoint:'',model:'m',api_key:'key-a'})});
+  backend.sessionError='Backend down';backend.sessionStatus=500;backend.refuse=B;
+  assert.equal((await signIn(B)).ok,false);
+  backend.sessionError=null;backend.refuse=null;
+  assert.equal(backend.session,A);assert.equal(backend.keys['openai:'],'key-a');
+  assert.equal(JSON.parse(fs.readFileSync(file('account.json'))).subject,A);
+  assert.equal((await call('chemez:profile-get')).name,'Ayan');
 });
 test('a failed account deletion keeps everything and says so',async()=>{
   await signIn(A);await call('chemez:profile-save',profile);

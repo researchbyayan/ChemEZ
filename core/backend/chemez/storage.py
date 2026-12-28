@@ -214,6 +214,12 @@ class Credentials:
             if secret:
                 return self.session.setdefault(account, secret)
         return None
+    def names(self):
+        """Names of the saved keys (never the keys), from the file and this session."""
+        names = {name for name, secret in self.session.items() if secret}
+        if self.path:
+            names.update(name for name, secret in self._load().items() if secret)
+        return sorted(names)
     def set(self, account, secret):
         self.session[account] = secret
         if not self.path:

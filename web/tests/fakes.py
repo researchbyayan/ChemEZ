@@ -46,6 +46,7 @@ class Backup:
                 return JSONResponse({}, 401)
             request.state.owner = owner
             request.state.space = self.accounts.setdefault(owner, {'profile': None, 'chats': {}})
+            request.state.space.setdefault('keys', {})
             return await call_next(request)
 
         @app.get('/profile')
@@ -65,6 +66,21 @@ class Backup:
         @app.delete('/account')
         async def drop_account(request: Request):
             self.accounts.pop(request.state.owner, None)
+            return Response(status_code=204)
+
+        @app.get('/key-backup')
+        async def keys(request: Request):
+            return request.state.space['keys']
+
+        @app.put('/key-backup')
+        async def save_key(request: Request):
+            body = await request.json()
+            request.state.space['keys'][body['name']] = body['secret']
+            return Response(status_code=204)
+
+        @app.delete('/key-backup')
+        async def drop_key(request: Request, name: str):
+            request.state.space['keys'].pop(name, None)
             return Response(status_code=204)
 
         @app.get('/')

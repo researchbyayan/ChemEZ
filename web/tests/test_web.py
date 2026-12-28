@@ -452,3 +452,74 @@ def test_about_you_is_asked_once_even_when_the_backup_cannot_hold_it(web, monkey
     client.post('sign-out').raise_for_status()
     client.post('sign-in', json={'email': 'b@example.com', 'password': PASSWORD}).raise_for_status()
     assert client.get('profile').json() is None
+
+
+def backed_up_keys(web):
+    return {name: key for space in web.backup.accounts.values() for name, key in space.get('keys', {}).items()}
+
+
+def wait_for(check, seconds=10):
+    until = time.monotonic() + seconds
+    while not check() and time.monotonic() < until:
+        time.sleep(0.1)
+    return check()
+
+
+def test_a_key_saved_in_one_browser_is_ready_in_another(web):
+    one = web.browser('a@example.com')
+    one.put('backend/config', json={**CONFIG, 'api_key': 'key-from-one'}).raise_for_status()
+    assert wait_for(lambda: backed_up_keys(web) == {'openai:': 'key-from-one'})
+    # A fresh browser waits for the backed-up keys while it opens, so it never asks for this key again.
+    two = web.browser('a@example.com', profile=False)
+    assert two.get('backend/config').json()['saved_keys']['openai'] is True
+
+
+def test_signing_out_waits_for_a_key_saved_a_moment_earlier(web):
+    client = web.browser('a@example.com')
+    client.put('backend/config', json={**CONFIG, 'api_key': 'key-saved-last'}).raise_for_status()
+    # The worker sends keys every few seconds; signing out right away still waits for this one.
+    assert client.post('sign-out').json() == {'ok': True}
+    assert backed_up_keys(web) == {'openai:': 'key-saved-last'}
+
+
+def test_a_key_deleted_elsewhere_does_not_come_back_from_the_browser(web):
+    client = web.browser('a@example.com')
+    client.put('backend/config', json={**CONFIG, 'api_key': 'key-to-delete'}).raise_for_status()
+    assert wait_for(lambda: backed_up_keys(web) == {'openai:': 'key-to-delete'})
+    client.get('backend/config').raise_for_status()  # the browser's sealed copy now notes the key is backed up
+    web.restart()
+    for space in web.backup.accounts.values():
+        space['keys'].clear()  # deleted on another computer meanwhile
+    hand_back(client)
+    config = client.get('backend/config').json()
+    assert config['has_key'] is False and config['saved_keys']['openai'] is False
+    # The first pull and push finish while the browser opens, so a key sent again would be here already.
+    assert backed_up_keys(web) == {}
+
+
+def test_keys_kept_by_the_browser_before_key_backup_are_sent_once(web):
+    client = web.browser('a@example.com')
+    subject = next(iter(web.app.state.sessions.open_sessions.values())).subject  # a plain attribute, no database
+    web.restart()
+    # A sealed copy written before key backup existed has no note of what is backed up.
+    client.cookies.set('chemez_ai', Seal(SECRET).close('ai:' + subject, {'chat': CONFIG, 'vision': None, 'keys': {'openai:': 'older-key'}}), domain='127.0.0.1', path='/chemez')
+    hand_back(client)
+    assert client.get('backend/config').json()['has_key'] is True
+    assert wait_for(lambda: backed_up_keys(web) == {'openai:': 'older-key'})
+
+
+async def test_unsaved_counts_keys_once_the_key_backup_has_answered(tmp_path):
+    from types import SimpleNamespace
+    from chemez.storage import Credentials
+    history = cloud_history.CloudHistory(tmp_path, '11111111-2222-3333-4444-555555555555', 'token', Credentials(None))
+    history.worker.cancel()
+    try:
+        session = SimpleNamespace(cloud=history)
+        history.key_changed('openai:')
+        assert sessions_module.Session.unsaved(session) == 0  # an older backup without key backup is not waited for
+        history.keys_answered = True
+        assert sessions_module.Session.unsaved(session) == 1
+        history.keys_rejected['openai:'] = 1
+        assert sessions_module.Session.unsaved(session) == 0
+    finally:
+        await history.close()

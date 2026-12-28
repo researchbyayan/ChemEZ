@@ -4,8 +4,11 @@ import gzip
 import io
 import json
 import logging
+import os
 import re
 import sqlite3
+import time
+from urllib.parse import urlparse
 from uuid import UUID, uuid4
 
 import httpx
@@ -21,6 +24,25 @@ WEBP_QUALITY = 85
 BASE_BACKOFF = 3.0
 MAX_BACKOFF = 60.0
 PUBLIK_SUBJECT_RE = re.compile(r'^publik-[a-f0-9]{32}$')
+# Saved API keys are backed up here (GET -> {name: secret}, PUT {name, secret}, DELETE ?name=).
+KEY_PATH = 'key-backup'
+# Keys changed on another computer are fetched again at most this often, when the chat list is opened.
+KEY_REFRESH_SECONDS = 600
+URL_RE = re.compile(r'https?://\S+')
+
+
+def key_sync_allowed() -> bool:
+    """Session-only keys are never saved anywhere, and evaluation runs borrow another profile's keys."""
+    return os.environ.get('CHEMEZ_SESSION_ONLY') != '1' and not os.environ.get('CHEMEZ_CREDENTIALS_FILE')
+
+
+def _publik_key(name, secret=None) -> bool:
+    """Publik hands out its own key at sign-in; it never belongs in the backup."""
+    if isinstance(secret, str) and secret.startswith('pk_'):
+        return True
+    match = URL_RE.search(name or '')
+    host = (urlparse(match.group(0)).hostname or '') if match else ''
+    return host == 'publikhq.com' or host.endswith('.publikhq.com')
 
 
 def _account_folder_name(subject: str) -> str:
@@ -110,8 +132,11 @@ def _unpack(content: bytes, cid: str):
 
 
 class CloudHistory:
-    """Account-local working copy with a persistent queue, backoff, ETag caching, and WebP-only cloud uploads."""
-    def __init__(self, directory, subject, token):
+    """Account-local working copy with a persistent queue, backoff, ETag caching, and WebP-only cloud uploads.
+
+    With a vault it also backs up the account's saved API keys, so they come back on any computer or browser.
+    """
+    def __init__(self, directory, subject, token, vault=None, mark_key=None, sync_keys=True, known_keys=None):
         folder = directory / 'accounts' / _account_folder_name(subject)
         folder.mkdir(parents=True, exist_ok=True)
         self.store = Store(folder)
@@ -122,6 +147,13 @@ class CloudHistory:
         )
         self.failures = {}  # chat id -> failed tries, so one bad chat goes to the back of the line
         self.rejected = {}  # chat id -> revision the cloud will never accept
+        self.vault, self.mark_key = vault, mark_key or (lambda name, present: None)
+        self.sync_keys = bool(sync_keys and vault is not None and key_sync_allowed())
+        self.keys_pulled_at = 0.0  # 0 means fetch the backed-up keys before sending any
+        self.keys_retry_at, self.key_delay = 0.0, BASE_BACKOFF
+        self.keys_rejected = {}  # key name -> revision the cloud will never accept
+        self.keys_answered = False  # the key backup has answered once, so waiting for it is worthwhile
+        self.first_key_pull = asyncio.Event()  # set after the first try to fetch the backed-up keys
         self.db = self.store.db
         self.db.executescript("""
           CREATE TABLE IF NOT EXISTS sync_queue(id TEXT PRIMARY KEY, op TEXT, revision INTEGER);
@@ -133,8 +165,148 @@ class CloudHistory:
           CREATE TRIGGER IF NOT EXISTS queue_chat_delete AFTER DELETE ON conversations BEGIN
             INSERT INTO sync_queue VALUES(OLD.id,'delete',1) ON CONFLICT(id) DO UPDATE SET op='delete',revision=revision+1;
           END;
+          -- Key names waiting to be sent. Revision 0 only fills a gap: a key already in the backup wins.
+          CREATE TABLE IF NOT EXISTS key_queue(name TEXT PRIMARY KEY, revision INTEGER);
+          -- Key names the account's backup holds, so a key removed on another computer is removed here too.
+          CREATE TABLE IF NOT EXISTS key_known(name TEXT PRIMARY KEY);
         """)
+        self._seed_keys(known_keys)
+        if not self.sync_keys:
+            self.first_key_pull.set()
         self.worker = asyncio.create_task(self.sync())
+
+    def _key_names(self):
+        return list(self.vault.names()) if self.sync_keys and hasattr(self.vault, 'names') else []
+
+    def _seed_keys(self, known_keys=None):
+        """Queue keys this account's backup has never seen, such as ones saved before signing in.
+
+        known_keys: names a browser's sealed copy says were already backed up. They are not sent again, so a key
+        deleted on another computer meanwhile is removed here instead of coming back.
+        """
+        if not self.sync_keys:
+            return
+        names = self._key_names()
+        with self.db:
+            for name in known_keys or ():
+                if isinstance(name, str) and name in names:
+                    self.db.execute('INSERT OR IGNORE INTO key_known VALUES (?)', (name,))
+        known = {row[0] for row in self.db.execute('SELECT name FROM key_known')}
+        with self.db:
+            for name in names:
+                if name not in known and not _publik_key(name, self.vault.get(name)):
+                    self.db.execute('INSERT OR IGNORE INTO key_queue VALUES (?,0)', (name,))
+
+    def key_changed(self, name):
+        """A key was saved or deleted on this computer; send it with the next round."""
+        if self.sync_keys:
+            with self.db:
+                self.db.execute('INSERT INTO key_queue VALUES (?,1) ON CONFLICT(name) DO UPDATE SET revision=MAX(revision,0)+1', (name,))
+
+    def refresh_keys(self):
+        """Fetch keys changed elsewhere on the next round."""
+        self.keys_pulled_at, self.keys_retry_at = 0.0, 0.0
+
+    def unsent_keys(self) -> int:
+        """Keys still to send. A key backup that never answered (an older server) is not waited for."""
+        if not self.sync_keys or not self.keys_answered:
+            return 0
+        return sum(self.keys_rejected.get(name) != revision for name, revision in self.db.execute('SELECT name,revision FROM key_queue'))
+
+    def backed_up_keys(self):
+        """Names the backup holds with the value this copy has, nothing about them waiting to be sent."""
+        if not self.sync_keys:
+            return []
+        return [row[0] for row in self.db.execute('SELECT name FROM key_known WHERE name NOT IN (SELECT name FROM key_queue) ORDER BY name')]
+
+    async def _sync_keys_safely(self):
+        """Keys have their own backoff: an older server without key backup never slows chat sync."""
+        if not self.sync_keys or time.monotonic() < self.keys_retry_at:
+            return
+        try:
+            failed, response = await self._sync_keys()
+        except Exception as exc:  # the worker must outlive any single failure
+            log.warning('Key backup failed: %s', type(exc).__name__)
+            failed, response = True, None
+        finally:
+            self.first_key_pull.set()
+        if not failed:
+            self.key_delay, self.keys_retry_at = BASE_BACKOFF, 0.0
+            return
+        if response is not None and response.status_code in (401, 403):
+            self.key_delay = MAX_BACKOFF
+        else:
+            self.key_delay = _retry_delay(response, self.key_delay)
+        self.keys_retry_at = time.monotonic() + self.key_delay
+
+    async def _sync_keys(self):
+        """Fetch the backed-up keys first, so an older copy here never replaces a newer one unseen, then send ours."""
+        if not self.keys_pulled_at:
+            response = await self.client.get(ENDPOINT + KEY_PATH)
+            if not response.is_success:
+                return True, response  # 404/503 from an older server or a missing secret: try again later
+            keys = response.json()
+            if not isinstance(keys, dict):
+                return True, None
+            self.keys_answered = True
+            self._apply_keys(keys)
+            self.keys_pulled_at = time.monotonic()
+        return await self._push_keys()
+
+    def _apply_keys(self, keys):
+        waiting = {row[0] for row in self.db.execute('SELECT name FROM key_queue WHERE revision>0')}
+        queued = {row[0] for row in self.db.execute('SELECT name FROM key_queue')}
+        known = {row[0] for row in self.db.execute('SELECT name FROM key_known')}
+        for name, secret in keys.items():
+            if not isinstance(name, str) or not isinstance(secret, str) or not secret or _publik_key(name, secret):
+                continue
+            if name in waiting:
+                continue  # changed here since; ours is sent next
+            if self.vault.get(name) != secret:
+                self.vault.set(name, secret)
+            self.mark_key(name, True)
+            with self.db:
+                self.db.execute('DELETE FROM key_queue WHERE name=?', (name,))
+                self.db.execute('INSERT OR IGNORE INTO key_known VALUES (?)', (name,))
+        for name in known - set(keys):
+            if name in queued:
+                continue  # saved here and not sent yet
+            # Removed on another computer.
+            if not _publik_key(name, self.vault.get(name)):
+                try:
+                    self.vault.delete(name)
+                except RuntimeError as exc:
+                    log.warning('A key removed elsewhere could not be removed here: %s', type(exc).__name__)
+                    continue
+                self.mark_key(name, False)
+            with self.db:
+                self.db.execute('DELETE FROM key_known WHERE name=?', (name,))
+
+    async def _push_keys(self):
+        for name, revision in self.db.execute('SELECT name,revision FROM key_queue').fetchall():
+            if self.keys_rejected.get(name) == revision:
+                continue
+            secret = self.vault.get(name)
+            if secret and _publik_key(name, secret):
+                response = None  # never uploaded
+            elif secret:
+                response = await self.client.put(ENDPOINT + KEY_PATH, json={'name': name, 'secret': secret})
+            else:
+                response = await self.client.delete(ENDPOINT + KEY_PATH, params={'name': name})
+            if response is not None and not response.is_success:
+                if response.status_code in (400, 413, 422):
+                    log.warning('A key was refused by the key backup (%s).', response.status_code)
+                    self.keys_rejected[name] = revision
+                    continue
+                return True, response
+            with self.db:
+                self.db.execute('DELETE FROM key_queue WHERE name=? AND revision=?', (name, revision))
+                if response is not None and secret:
+                    self.db.execute('INSERT OR IGNORE INTO key_known VALUES (?)', (name,))
+                elif response is not None:
+                    self.db.execute('DELETE FROM key_known WHERE name=?', (name,))
+            self.keys_rejected.pop(name, None)
+        return False, None
 
     async def close(self):
         self.worker.cancel()
@@ -145,6 +317,7 @@ class CloudHistory:
     async def sync(self):
         delay = BASE_BACKOFF
         while True:
+            await self._sync_keys_safely()
             try:
                 failed, response = await self._push_all()
             except Exception as exc:  # the worker must outlive any single failure
@@ -269,6 +442,8 @@ class CloudHistory:
         self._insert_messages(cid, messages, row[2])
 
     async def listing(self):
+        if self.keys_pulled_at and time.monotonic() - self.keys_pulled_at > KEY_REFRESH_SECONDS:
+            self.refresh_keys()
         # Changes uploaded while the request is in flight may be missing from its answer.
         pending = dict(self.db.execute('SELECT id,op FROM sync_queue').fetchall())
         try:

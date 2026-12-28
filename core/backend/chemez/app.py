@@ -241,7 +241,10 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
             raise HTTPException(409,'Finish the current answer before switching accounts.')
         from .cloud_history import CloudHistory
         previous = cloud
-        cloud = CloudHistory(directory,payload['subject'],payload['token']) if payload.get('subject') else None
+        # Saved keys are backed up to the account too, so they come back on any computer or browser it signs in to.
+        # known_keys: names a browser's sealed copy says are already backed up (web only).
+        known=payload.get('known_keys') if isinstance(payload.get('known_keys'),list) else None
+        cloud = CloudHistory(directory,payload['subject'],payload['token'],vault,mark_key,known_keys=known) if payload.get('subject') else None
         store = cloud.store if cloud else settings_store
         app.state.store, app.state.cloud = store, cloud
         if previous:
@@ -274,6 +277,11 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
         marked=set(settings_store.config(3) or [])
         if (name in marked)!=present:
             settings_store.save_config(sorted(marked|{name} if present else marked-{name}),3)
+
+    def key_changed(name):
+        # Queue the change for the signed-in account's key backup (Publik keys are never sent).
+        if cloud:
+            cloud.key_changed(name)
 
     STORE_TIMEOUT='Saved keys could not be read in time. Enter your key for this session.'
 
@@ -369,11 +377,13 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
                 if saved:
                     vault.set(prefix+account(data),config.api_key)
                     mark_key(prefix+account(data),True)
+                    key_changed(prefix+account(data))
                 raise HTTPException(400,('Your key is saved, but none' if saved else 'None')+' of the models this key lists answered just now. Try again in a minute, or choose a model yourself.')
             data.update(model=best,fallbacks=backups)
         if config.api_key and not keyless(data):
             vault.set(prefix+account(data),config.api_key)
             mark_key(prefix+account(data),True)
+            key_changed(prefix+account(data))
         settings_store.save_config(data,slot)
         return await config_get()
 
@@ -383,6 +393,7 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
             mark_key(name,False)
         except RuntimeError as exc:
             raise HTTPException(503,str(exc)) from exc
+        key_changed(name)
 
     @app.put('/config')
     async def config_put(config: ProviderConfig):

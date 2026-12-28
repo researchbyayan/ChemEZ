@@ -30,6 +30,8 @@ from .trial import CONFIG as TRIAL_CONFIG, MAX_GUESTS
 IDLE_SECONDS = 20 * 60
 MAX_SESSIONS = 20
 FLUSH_SECONDS = 12
+# A fresh browser waits this long for the account's backed-up keys, so it does not ask for a key it already has.
+KEY_PULL_SECONDS = 8
 RENEW_BEFORE = 150
 RECENT_CHATS = 60
 STUDY_TABLES = ('flashcards', 'quizzes', 'quiz_results', 'tutor_sessions')
@@ -88,6 +90,7 @@ class Session:
         self.settings = self.app.state.store  # chats move to the account's own store below; settings stay here
         self.used, self.active, self.profile = time.monotonic(), 0, None
         self.study_ready = False  # true once the browser has handed back its study copy
+        self.backed_up = []  # key names the browser's sealed copy says the account's backup already holds
         self.renewing, self.counter, self.warming = asyncio.Lock(), publik.Counter(), None
         self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url='http://chemez', timeout=None,
                                         headers={'Authorization': 'Bearer ' + self.secret})
@@ -128,7 +131,12 @@ class Session:
         self.warming = asyncio.create_task(self.warm())
 
     async def start_backup(self):
-        (await self.client.post('/history/session', json={'subject': self.subject, 'token': self.token})).raise_for_status()
+        (await self.client.post('/history/session', json={'subject': self.subject, 'token': self.token, 'known_keys': self.backed_up})).raise_for_status()
+        if self.cloud:
+            try:
+                await asyncio.wait_for(self.cloud.first_key_pull.wait(), KEY_PULL_SECONDS)
+            except asyncio.TimeoutError:
+                pass  # the keys arrive a little later; the browser keeps its own copy meanwhile
 
     async def match_service(self):
         """Someone signed in with Publik uses Publik's AI; their chosen Publik model is kept."""
@@ -170,15 +178,21 @@ class Session:
     # What the browser keeps, sealed: the chosen services and their keys.
     def kept_settings(self) -> dict:
         mine = {name: key for name, key in self.vault.session.items() if not name.endswith(publik.base_url())}
-        return {'chat': self.settings.config(1), 'vision': self.settings.config(2), 'keys': mine}
+        kept = {'chat': self.settings.config(1), 'vision': self.settings.config(2), 'keys': mine}
+        backed_up = [name for name in (self.cloud.backed_up_keys() if self.cloud else self.backed_up) if name in mine]
+        return {**kept, 'backed_up': backed_up} if backed_up else kept
 
     def restore_settings(self, kept):
         kept = kept or {}
         for slot, name in ((1, 'chat'), (2, 'vision')):
             if kept.get(name):
                 self.settings.save_config(kept[name], slot)
-        self.vault.session.update(kept.get('keys') or {})
-        self.settings.save_config(sorted(kept.get('keys') or {}), 3)
+        keys = kept.get('keys') if isinstance(kept.get('keys'), dict) else {}
+        self.vault.session.update(keys)
+        self.settings.save_config(sorted(keys), 3)
+        # Keys the backup already had are not sent again: if one was deleted elsewhere since, it goes here too.
+        backed_up = kept.get('backed_up') if isinstance(kept.get('backed_up'), list) else []
+        self.backed_up = [name for name in backed_up if isinstance(name, str) and name in keys]
 
     # Flashcards, quizzes, results and Guide Me sessions: also kept by the browser, sealed.
     def study_copy(self) -> dict:
@@ -204,8 +218,9 @@ class Session:
         cloud = self.cloud
         if not cloud:
             return 0
-        # Anything the backup refused (too large) stays queued for good, so it is not waited for.
-        return sum(cloud.rejected.get(cid) != revision for cid, revision in cloud.db.execute('SELECT id,revision FROM sync_queue'))
+        # Anything the backup refused (too large) stays queued for good, so it is not waited for. Keys count too,
+        # so signing out waits for a key saved a moment earlier.
+        return sum(cloud.rejected.get(cid) != revision for cid, revision in cloud.db.execute('SELECT id,revision FROM sync_queue')) + cloud.unsent_keys()
 
     async def flush(self, limit=FLUSH_SECONDS) -> bool:
         until = time.monotonic() + limit
