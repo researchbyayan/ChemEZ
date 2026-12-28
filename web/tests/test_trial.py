@@ -76,3 +76,40 @@ def test_cycling_failover_and_image_routing():
 def test_openrouter_rejects_paid_models():
     with pytest.raises(RuntimeError):
         Trial({'TRIAL_API_KEY': 'fake', 'TRIAL_API_URL': 'https://openrouter.ai/api/v1', 'TRIAL_CHAT_MODELS': 'openai/gpt-4o'})
+
+
+def test_reads_model_heading_and_numbered_nvidia_keys(tmp_path):
+    env_file = tmp_path / 'trial.env'
+    env_file.write_text(
+        'TRIAL_API_KEY=\n'
+        'TRIAL_API_URL=https://openrouter.ai/api/v1\n'
+        'TRIAL_USES=5\n'
+        'TRIAL_DAILY_MAX=50\n'
+        '\n'
+        'nvidia/nemotron-3-ultra-550b-a55b\n'
+        '1. nvapi-fake-1\n'
+        '2. nvapi-fake-2\n'
+        '3. nvapi-fake-3\n'
+        '4. nvapi-fake-4\n'
+        '5. nvapi-fake-5\n'
+        '\n'
+        'thinkingmachines/inkling-2-small\n'
+        '1. nvapi-fake-6\n'
+        '2. nvapi-fake-7\n'
+        '3. nvapi-fake-8\n'
+        '\n'
+        'qwen/qwen4-35b-a3b\n'
+        '1. nvapi-fake-9\n'
+        '2. nvapi-fake-10\n'
+        '3. nvapi-fake-11\n'
+        '\n'
+        'nvidia/ising-calibration-1.5-31b\n'
+        '1. nvapi-fake-12\n'
+        '2. nvapi-fake-13\n'
+        '3. nvapi-fake-14\n'
+    )
+    settings = read_settings({'TRIAL_ENV_FILE': str(env_file)})
+    trial = Trial(settings, provider=FakeTrialProvider)
+    assert len(trial.chat_slots) == 14
+    assert trial.chat_slots[0] == ('https://integrate.api.nvidia.com/v1', 'nvidia/nemotron-3-ultra-550b-a55b', 'nvapi-fake-1')
+    assert trial.chat_slots[-1] == ('https://integrate.api.nvidia.com/v1', 'nvidia/ising-calibration-1.5-31b', 'nvapi-fake-14')
