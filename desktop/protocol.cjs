@@ -175,4 +175,6 @@ function resolveRoute(command, payload) {
   }
   return route;
 }
-module.exports = { resolveRoute, studyBody, signedOutStudy };
+/** The JSON body for any command; undefined when it has none. */
+const requestBody = (command, payload) => command === 'resolveCitation' ? {citation:payload.citation} : command === 'rewindConversation' ? {before_message_id:payload.before_message_id} : command === 'suggestQuestion' ? {mode:payload.mode,command:payload.command||''} : command === 'updateConversation' ? {title:payload.title,pinned:payload.pinned,...(typeof payload.archived==='boolean'?{archived:payload.archived}:{})} : ['structure3d','analyseStructure'].includes(command) ? {smiles:payload.smiles} : ['saveConfig','saveVisionConfig','loadModels'].includes(command) ? payload : studyBody(command,payload);
+module.exports = { resolveRoute, requestBody, studyBody, signedOutStudy };

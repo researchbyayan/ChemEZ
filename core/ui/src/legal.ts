@@ -37,6 +37,15 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
   },
 ];
 
+// The browser version stores some things in other places than the desktop app; the rest of the policy is shared.
+const ON_THE_WEB:Record<string,string>={
+  'What we collect':'When you create an account, we store your name, email, birth year, country, optional school, study level, the Terms/Privacy version you accepted, and whether you opted in to update emails (off by default). When you use ChemEZ, we store your chats and compressed WebP versions of images you attach. If you use your own AI API key, it is kept encrypted in a cookie in your browser and in our server’s memory while you use ChemEZ. We do not write it to a database.',
+  'What we do not collect':'We do not store your password (Neon Auth handles sign-in). We do not use advertising or tracking cookies, and we do not collect browsing history or anything outside ChemEZ.',
+  'Where your data goes':'Your account, profile, chats, and compressed images are stored with Neon. ChemEZ in the browser runs on a server hosted by Render, which keeps a temporary working copy while you use it. Flashcards, quizzes and progress are kept encrypted in this browser only, so they do not appear on your other devices. If you sign in with Google, Google handles sign-in. If you sign in with Publik, Publik handles your Publik account and usage percentage, and counts that you opened ChemEZ. Your questions and up to 24 recent chat messages are sent to the AI provider you choose to generate answers.',
+  'Security':'Everything travels encrypted (HTTPS). Chats are encrypted at rest, not end-to-end encrypted. What your browser keeps for ChemEZ is encrypted with a key only our server has. Signing out removes your API key from the browser; encrypted flashcards and progress stay until you delete your account here or clear this site’s data. On a shared computer, sign out when you finish.',
+};
+export const WEB_PRIVACY:LegalSection[]=PRIVACY_SECTIONS.map(section=>({...section,body:ON_THE_WEB[section.heading]||section.body}));
+
 export const TERMS_SECTIONS: LegalSection[] = [
   {
     heading: 'Free to use, provided as is',

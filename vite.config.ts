@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 const version=JSON.parse(readFileSync(new URL('./package.json',import.meta.url),'utf8')).version;
 const faLegacyFontFile=/(?:^|\/)fa-[^/]+\.(?:svg|eot|ttf)$/i;
 const faLegacyFontUrl=/url\([^)]*fa-[^)]*\.(?:svg|eot|ttf)(?:[?#][^)]*)?\)/i;
-function pruneLegacyFontAwesome(): Plugin{
+export function pruneLegacyFontAwesome(): Plugin{
   return{
     name:'prune-legacy-fontawesome',
     apply:'build',

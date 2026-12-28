@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {resolveRoute,studyBody,signedOutStudy}=require('./protocol.cjs');
+const {resolveRoute,requestBody,studyBody,signedOutStudy}=require('./protocol.cjs');
 test('IPC only permits explicit routes and valid conversation IDs',()=>{
   assert.deepEqual(resolveRoute('getConfig'),['GET','/config']);
   assert.throws(()=>resolveRoute('arbitraryFetch'));
@@ -82,4 +82,11 @@ test('nobody signed in: study lists are empty and changes are refused',()=>{
   assert.equal(signedOutStudy('getMastery').overall.attempts,0);
   for(const command of ['tutorStart','createFlashcard','completeQuiz','deleteQuiz','clearMastery'])assert.throws(()=>signedOutStudy(command),/Sign in/);
   assert.equal(signedOutStudy('getConfig'),undefined);
+});
+test('request bodies carry only what the backend needs',()=>{
+  const id='a'.repeat(36);
+  assert.deepEqual(requestBody('updateConversation',{id,title:'T',pinned:true,archived:false,extra:1}),{title:'T',pinned:true,archived:false});
+  assert.deepEqual(requestBody('suggestQuestion',{id,mode:'concise'}),{mode:'concise',command:''});
+  assert.deepEqual(requestBody('tutorReply',{id,text:'Resonance',extra:1}),{text:'Resonance'});
+  assert.equal(requestBody('getConfig'),undefined);
 });

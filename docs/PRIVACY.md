@@ -51,3 +51,11 @@ entries. It does not erase data already sent to a provider, exported files,
 independent backups or copies held by another application. Removing a key and
 removing a conversation are separate actions. Deleting a conversation does not
 require deleting the key used by other conversations.
+
+## ChemEZ in the browser
+
+The browser version stores accounts, profiles and chats in the same places as the desktop app. Three things differ:
+
+- It runs on a server hosted by Render, which keeps a temporary working copy while you use it.
+- Your own AI key is kept encrypted in a cookie in your browser and in the server's memory while you use ChemEZ. It is not written to a database. Signing out removes it.
+- Flashcards, quizzes and progress stay in that browser, encrypted, and do not appear on your other devices.

@@ -5,7 +5,7 @@ const { randomBytes, createHash } = require('node:crypto');
 const http = require('node:http');
 const path = require('node:path');
 const fs = require('node:fs/promises');
-const { resolveRoute, studyBody, signedOutStudy } = require('./protocol.cjs');
+const { resolveRoute, requestBody, signedOutStudy } = require('./protocol.cjs');
 const { watchBackdrop } = require('./backdrop.cjs');
 const {windowStyle} = require('./window-style.cjs');
 const publik = require('./publik.cjs');
@@ -169,7 +169,7 @@ ipcMain.handle('chemez:request', async (event, command, payload) => {
   await startupGate; // the app can be on screen before a returning person's session is restored
   if(!signedInNow() && ['listConversations','searchConversations','listDiagrams'].includes(command))return [];
   if(!signedInNow()){const empty=signedOutStudy(command);if(empty!==undefined)return empty;}
-  const body = command === 'resolveCitation' ? {citation:payload.citation} : command === 'rewindConversation' ? {before_message_id:payload.before_message_id} : command === 'suggestQuestion' ? {mode:payload.mode,command:payload.command||''} : command === 'updateConversation' ? {title:payload.title,pinned:payload.pinned,...(typeof payload.archived==='boolean'?{archived:payload.archived}:{})} : ['structure3d','analyseStructure'].includes(command) ? {smiles:payload.smiles} : ['saveConfig','saveVisionConfig','loadModels'].includes(command) ? payload : studyBody(command,payload);
+  const body = requestBody(command, payload);
   return (await callBackend(method, route, body)).json();
 });
 ipcMain.handle('chemez:chat', async (event,payload) => {

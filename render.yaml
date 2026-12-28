@@ -1,0 +1,22 @@
+# The browser version of ChemEZ on Render. labezhq.onrender.com/chemez/ passes its requests to this service.
+services:
+  - type: web
+    name: chemez-web
+    runtime: docker
+    plan: free
+    region: ohio
+    dockerfilePath: web/Dockerfile
+    healthCheckPath: /chemez/healthz
+    numInstances: 1
+    envVars:
+      - key: CHEMEZ_WEB_URL
+        value: https://labezhq.onrender.com/chemez
+      # labezhq.onrender.com is one of Neon Auth's trusted domains.
+      - key: CHEMEZ_WEB_GOOGLE
+        value: "1"
+      # Seals what browsers keep. Render makes it up; changing it signs everybody out.
+      - key: CHEMEZ_WEB_SECRET
+        generateValue: true
+      # Entered by hand in Render, never here. Without it only Google and email sign-in work.
+      - key: PUBLIK_APP_TOKEN
+        sync: false

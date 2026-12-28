@@ -18,6 +18,6 @@ export default function StructureLibrary({onClose,onOpen,onUse,busy,revision}:{o
       <label className="library-search"><i className="fas fa-search" aria-hidden="true"/><input aria-label="Search saved structures" placeholder="Search names or SMILES" value={query} onChange={event=>setQuery(event.target.value)}/></label>
       <div className="structure-panel-content">{error?<p className="notice error" role="alert">{error}</p>:loading?<p className="muted" role="status">Loading structures…</p>:!items.length?<div className="library-empty"><i className="fas fa-atom" aria-hidden="true"/><h3>Your chemistry, collected.</h3><p>Validated molecules, reactions and mechanisms from your chats appear here automatically.</p></div>:!visible.length?<p className="muted">No matching structures.</p>:<div className="structure-grid">{visible.map(item=>{const svg='svg' in item.block?item.block.svg:item.block.type==='mechanism'?item.block.steps.find(step=>step.svg)?.svg:item.block.type==='resonance'?(item.block.hybrid?.svg||item.block.contributors[0]?.svg):null;return <button key={item.id} onClick={()=>setSelected(item)}><div className="library-thumbnail">{svg&&<img src={'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)} alt={label(item)}/>}</div><strong>{label(item)}</strong><small>{item.title}</small></button>;})}</div>}</div>
     </>}
-    <footer>Saved on this device · up to 120 recent diagrams</footer>
+    <footer>{window.chemez?.platform==='web'?'From your recent chats':'Saved on this device'} · up to 120 recent diagrams</footer>
   </aside>;
 }

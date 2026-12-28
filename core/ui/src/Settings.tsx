@@ -14,6 +14,7 @@ const publikModels:Choice[]=[{id:'publik-balanced',label:'Balanced'},{id:'publik
 // Fixed-endpoint services that run on the OpenAI-compatible protocol.
 const hosted:Partial<Record<Service,string>>={github:githubURL,nvidia:nvidiaURL,openrouter:openrouterURL};
 const onMac=(window.chemez?.platform||navigator.platform||'').toLowerCase().startsWith('darwin')||/mac/i.test(navigator.platform||'');
+const onWeb=window.chemez?.platform==='web';
 const computer=onMac?'this Mac':'this computer';
 // A pasted key's prefix suggests which service issued it. Plain `sk-` is weak evidence: many gateways use it too.
 const keyService=(value:string):Service|null=>/^(?:github_pat_|ghp_)/.test(value)?'github':/^nvapi-/.test(value)?'nvidia':/^sk-ant-/.test(value)?'anthropic':/^sk-or-/.test(value)?'openrouter':/^AIza/.test(value)?'gemini':/^sk-(?:proj-)?[A-Za-z0-9_-]{20,}$/.test(value)?'openai':null;
@@ -28,7 +29,7 @@ const services:Record<Service,{name:string;icon:string;blurb:string;keyHint?:str
   anthropic:{name:'Anthropic',icon:'fas fa-feather-alt',blurb:'Claude models',keyHint:'Paste your Anthropic API key (sk-ant-…)',keySource:'console.anthropic.com',note:'API usage is billed separately from a Claude subscription.'},
   nvidia:{name:'NVIDIA',icon:'fas fa-microchip',blurb:'Hosted open models',keyHint:'Paste your NVIDIA API key (nvapi-…)',keySource:'build.nvidia.com',note:'Free hosted prototyping is available through the NVIDIA Developer Program. Your account’s model access and rate limits apply.'},
   ollama:{name:'Ollama',icon:'fas fa-laptop',blurb:`Runs on ${computer}, no key`,note:'Start Ollama and download a text model first. Larger models need more memory.'},
-  compatible:{name:'Custom',icon:'fas fa-plug',blurb:'OpenAI-compatible URL',keyHint:'Gateway or provider key',note:'Any OpenAI-compatible endpoint or local gateway (LiteLLM, Routerly). Its own billing applies.'},
+  compatible:{name:'Custom',icon:'fas fa-plug',blurb:'OpenAI-compatible URL',keyHint:'Gateway or provider key',note:onWeb?'Any OpenAI-compatible service with a public https address. Its own billing applies.':'Any OpenAI-compatible endpoint or local gateway (LiteLLM, Routerly). Its own billing applies.'},
 };
 const isPublikURL=(url?:string)=>{try{return !!url&&new URL(url).hostname.endsWith('publikhq.com');}catch{return false;}};
 const serviceOf=(config:Config|null):Service=>!config?'openrouter':config.provider==='compatible'?(config.endpoint===githubURL?'github':config.endpoint===nvidiaURL?'nvidia':config.endpoint===openrouterURL?'openrouter':isPublikURL(config.endpoint)?'publik':'compatible'):config.provider;
@@ -51,7 +52,7 @@ function ConnectionSettings({initial,onClose,onSave,vision=false,onSwitch,publik
   initial=slotState(initial,vision);
   const configured=initial.config?serviceOf(initial.config):null;
   // Someone signed in with Publik uses Publik's AI; everyone else brings their own service.
-  const order:Service[]=publikOnly?['publik']:['openrouter','gemini','github','nvidia','openai','anthropic','ollama','compatible'];
+  const order:Service[]=publikOnly?['publik']:['openrouter','gemini','github','nvidia','openai','anthropic',...(onWeb?[]:['ollama'] as const),'compatible'];
   const active=configured&&order.includes(configured)?configured:null;
   const fallback=vision&&rootState.config?serviceOf(rootState.config):order[0];
   const [state,setState]=useState(initial);
@@ -78,8 +79,10 @@ function ConnectionSettings({initial,onClose,onSave,vision=false,onSwitch,publik
   const choices=service==='publik'?publikModels:service==='gemini'&&freeOnly?models.filter(m=>m.free_tier):models;
   useEffect(()=>{dialog.current?.showModal();return()=>dialog.current?.close();},[]);
   useEffect(()=>{if(publikOnly&&window.chemez.publikStatus)void window.chemez.publikStatus().then(setPublik,()=>setPublik(null));},[]);
-  // Any change after a successful check needs a new Save & connect.
-  useEffect(()=>{setStatus(current=>current?.kind==='ok'?null:current);},[service,endpoint,authMode,model]);
+  // Any change after a successful check needs a new Save & connect. The model the check itself picked is not a change.
+  const checked=useRef('');
+  const choice=(chosen:string)=>[service,endpoint,authMode,chosen].join('|');
+  useEffect(()=>{if(checked.current!==choice(model))setStatus(current=>current?.kind==='ok'?null:current);},[service,endpoint,authMode,model]);
 
   async function discover(apiKey=key.trim(),keepStatus=false){
     if(service==='publik')return;
@@ -140,14 +143,14 @@ function ConnectionSettings({initial,onClose,onSave,vision=false,onSwitch,publik
       await window.chemez.request(vision?'testVisionConnection':'testConnection');
       if(run!==connectRun.current)return;
       const saved=vision?result.vision_config:result.config;const chosen=saved?.model;
-      setModel(chosen||model);setKey('');
+      setModel(chosen||model);setKey('');checked.current=choice(chosen||model);
       setStatus({kind:'ok',text:(model==='auto'&&chosen?`Picked ${chosen.split('/').pop()}${saved?.fallbacks?.length?`, with ${saved.fallbacks.length} working backups if it stalls`:''}. `:'')+(vision?'Image reader connected. Image input was accepted; accuracy still depends on the model.':'Connected. You’re ready to chat.')});
     }catch(e){if(run===connectRun.current)setStatus({kind:'error',text:friendly(e)});}finally{if(run===connectRun.current)setBusy(false);}
   }
   async function signIn(){
     const run=++connectRun.current;
-    setBusy(true);setStatus({kind:'info',text:'Approve ChemEZ in your browser. Then it picks the best free model that answers…'});
-    try{const result=await window.chemez.signInOpenRouter!();if(run!==connectRun.current)return;setState(result);onSave(result);setModel(result.config?.model||'auto');setStatus({kind:'ok',text:`Signed in. Using ${result.config?.model.split('/').pop()}${result.config?.fallbacks?.length?`, with ${result.config.fallbacks.length} working backups`:''}.`});}
+    setBusy(true);setStatus({kind:'info',text:onWeb?'Opening OpenRouter…':'Approve ChemEZ in your browser. Then it picks the best free model that answers…'});
+    try{const result=await window.chemez.signInOpenRouter!();if(run!==connectRun.current)return;setState(result);onSave(result);setModel(result.config?.model||'auto');checked.current=choice(result.config?.model||'auto');setStatus({kind:'ok',text:`Signed in. Using ${result.config?.model.split('/').pop()}${result.config?.fallbacks?.length?`, with ${result.config.fallbacks.length} working backups`:''}.`});}
     catch(e){
       if(run!==connectRun.current)return;
       // The key can be saved even when no model answered; show that, so a model can be picked by hand.
@@ -202,14 +205,14 @@ function ConnectionSettings({initial,onClose,onSave,vision=false,onSwitch,publik
         <button type="button" className="text-action" disabled={busy} onClick={()=>void getPlan()}>Get a plan</button>
       </div>}
       {service==='compatible'&&<div className="field-row">
-        <label>Preset<select aria-label="Gateway preset" value={endpoint==='http://127.0.0.1:4000/v1'?'litellm':endpoint==='http://127.0.0.1:3000/v1'?'routerly':'custom'} disabled={busy} onChange={e=>{const value=e.target.value==='litellm'?'http://127.0.0.1:4000/v1':e.target.value==='routerly'?'http://127.0.0.1:3000/v1':'';setEndpoint(value);setModels([]);setModel('auto');}}><option value="custom">Custom URL</option><option value="litellm">Local LiteLLM</option><option value="routerly">Local Routerly</option></select></label>
+        <label>Preset<select aria-label="Gateway preset" value={endpoint==='http://127.0.0.1:4000/v1'?'litellm':endpoint==='http://127.0.0.1:3000/v1'?'routerly':'custom'} disabled={busy} onChange={e=>{const value=e.target.value==='litellm'?'http://127.0.0.1:4000/v1':e.target.value==='routerly'?'http://127.0.0.1:3000/v1':'';setEndpoint(value);setModels([]);setModel('auto');}}><option value="custom">Custom URL</option>{!onWeb&&<><option value="litellm">Local LiteLLM</option><option value="routerly">Local Routerly</option></>}</select></label>
         <label className="grow">API base URL<input aria-label="API base URL" type="url" required value={endpoint} disabled={busy} onChange={e=>setEndpoint(e.target.value)} placeholder="https://your-provider.example/v1"/></label>
-        <label>Authentication<select aria-label="Authentication" value={authMode} disabled={busy} onChange={e=>setAuthMode(e.target.value as 'api_key'|'none')}><option value="api_key">API key</option><option value="none">No key (localhost only)</option></select></label>
+        <label>Authentication<select aria-label="Authentication" value={authMode} disabled={busy} onChange={e=>setAuthMode(e.target.value as 'api_key'|'none')}><option value="api_key">API key</option>{!onWeb&&<option value="none">No key (localhost only)</option>}</select></label>
       </div>}
       {service==='openrouter'&&!vision&&window.chemez.signInOpenRouter&&<button type="button" className="signin-button" disabled={busy} onClick={()=>void signIn()}><i className="fas fa-sign-in-alt" aria-hidden="true"/> Sign in with OpenRouter</button>}
       {!keyless&&<label>API key<span className="key-field"><input aria-label="API key" type={showKey?'text':'password'} autoComplete="off" spellCheck={false} disabled={busy} value={key} onChange={e=>onKey(e.target.value)} onBlur={()=>{if(key.trim().length>=8&&!models.length&&!loading)void discover();}} placeholder={savedKey?'Saved key will be used. Paste a new one to replace it.':info.keyHint}/><button type="button" className="key-visibility" aria-label={showKey?'Hide API key':'Show API key'} onClick={()=>setShowKey(!showKey)}><i className={showKey?'far fa-eye-slash':'far fa-eye'} aria-hidden="true"/></button></span>
         {suggest&&<span className="field-help">That looks like {/^[AEIOU]/.test(services[suggest].name)?'an':'a'} {services[suggest].name} key. <button type="button" className="text-action" onClick={()=>{const value=key;choose(suggest);setKey(value);}}>Switch to {services[suggest].name}</button></span>}
-        <span className="field-help">{info.keySource&&<>Get a key at {info.keySource}. </>}{state.warning?'This key is kept only until you close the app.':`Saved in ChemEZ’s private data folder on ${computer}, readable only by your user account. Never in chats.`}{savedKey&&service===active&&<> <button type="button" className="text-action" disabled={busy} onClick={()=>void removeKey()}>Remove saved key</button></>}</span></label>}
+        <span className="field-help">{info.keySource&&<>Get a key at {info.keySource}. </>}{state.warning?'This key is kept only until you close the app.':onWeb?'Kept encrypted in this browser until you sign out. Never in chats.':`Saved in ChemEZ’s private data folder on ${computer}, readable only by your user account. Never in chats.`}{savedKey&&service===active&&<> <button type="button" className="text-action" disabled={busy} onClick={()=>void removeKey()}>Remove saved key</button></>}</span></label>}
       <div className="model-field">
         <div className="model-label"><span id="model-label">Model</span>{loading?<span className="model-loading"><i className="fas fa-circle-notch fa-spin" aria-hidden="true"/> Loading models…</span>:canDiscover&&<button type="button" className="text-action" disabled={busy} onClick={()=>void discover()}><i className="fas fa-sync-alt" aria-hidden="true"/> Refresh list</button>}</div>
         {service!=='ollama'&&service!=='publik'&&!manual&&models.length===0&&<p className="field-help">Automatic: ChemEZ picks the best model that answers. {canDiscover?'':'Add your key to choose one yourself.'}</p>}

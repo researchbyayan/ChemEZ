@@ -152,7 +152,7 @@ export function AccountDialog({
       </button>)}
     </div>
     {confirming&&<form className="rename-form" onSubmit={event=>{event.preventDefault();void handleDelete();}}>
-      <p className="confirm-text">{confirming==='chats'?'This deletes every chat in this account, on this computer and online. This can’t be undone.':'This deletes your profile, chats and saved keys, on this computer and online. This can’t be undone. Type DELETE to confirm.'}</p>
+      <p className="confirm-text">{confirming==='chats'?'This deletes every chat in this account, on this device and online. This can’t be undone.':'This deletes your profile, chats and saved keys, on this device and online. This can’t be undone. Type DELETE to confirm.'}</p>
       {confirming==='account'&&<input autoFocus aria-label="Type DELETE to confirm" autoComplete="off" value={typed} disabled={busy} onChange={event=>setTyped(event.target.value)}/>}
       <div className="confirm-actions"><button type="button" disabled={busy} onClick={()=>setConfirming(null)}>Cancel</button><button type="submit" className="danger" disabled={busy||(confirming==='account'&&typed!=='DELETE')}>{busy?'Deleting…':confirming==='chats'?'Delete all my chats':'Delete my account'}</button></div>
     </form>}

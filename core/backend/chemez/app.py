@@ -243,13 +243,13 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
         previous = cloud
         cloud = CloudHistory(directory,payload['subject'],payload['token']) if payload.get('subject') else None
         store = cloud.store if cloud else settings_store
-        app.state.store = store
+        app.state.store, app.state.cloud = store, cloud
         if previous:
             await previous.close()
         return {'ok':True}
 
     lookup = Lookup(Cache(str(Path(directory)/'compounds.sqlite3')))
-    app.state.store, app.state.vault, app.state.busy = store, vault, False
+    app.state.store, app.state.vault, app.state.busy, app.state.cloud = store, vault, False, None
     key_reads={}
     chemistry_slots=asyncio.Semaphore(2)
     prewarm()
