@@ -60,6 +60,8 @@ jobs:
       - run: python -m pytest web/tests -q
       - run: npx playwright install --with-deps chromium
       - run: npm run test:web:e2e
+        env:
+          CHEMEZ_TEST_PYTHON: python
       - run: npm ci --prefix cloud/history
       - run: npm run test:cloud
   desktop:

@@ -17,6 +17,3 @@ services:
       # Seals what browsers keep. Render makes it up; changing it signs everybody out.
       - key: CHEMEZ_WEB_SECRET
         generateValue: true
-      # Entered by hand in Render, never here. Without it only Google and email sign-in work.
-      - key: PUBLIK_APP_TOKEN
-        sync: false

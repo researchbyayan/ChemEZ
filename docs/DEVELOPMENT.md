@@ -260,4 +260,4 @@ CHEMEZ_WEB_FRAMES=http://127.0.0.1:4311 npm run build:web && npm run dev:web
 
 Then open http://127.0.0.1:4310/chemez/ and sign in with any email and the password `practice-password`. `npm run test:web` and `npm run test:web:e2e` run the checks.
 
-`render.yaml` describes the Render service. `PUBLIK_APP_TOKEN` is typed into Render by hand; without it, Publik sign-in says it is not set up and the other sign-ins still work.
+`render.yaml` describes the Render service. Publik sign-in uses the same `publik-app-token.txt` as the desktop app, unless `PUBLIK_APP_TOKEN` is set.

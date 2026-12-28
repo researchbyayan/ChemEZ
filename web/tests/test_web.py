@@ -319,8 +319,9 @@ def test_publik_sign_in(web):
     assert client.get('account').json()['expired'] is True
 
 
-def test_publik_without_its_token_says_so(web, monkeypatch):
+def test_publik_without_its_token_says_so(web, monkeypatch, tmp_path):
     monkeypatch.delenv('PUBLIK_APP_TOKEN')
+    monkeypatch.setattr(publik, 'TOKEN_FILE', tmp_path / 'none.txt')
     answer = web.browser().post('publik/start').json()
     assert answer['ok'] is False and 'not set up' in answer['message']
 
@@ -415,3 +416,13 @@ async def test_a_full_server_says_so_instead_of_dropping_work(monkeypatch):
     with pytest.raises(sessions_module.Busy):
         await pool.make_room()
     await pool.close()
+
+
+def test_the_publik_token_comes_from_the_shipped_file_unless_one_is_set(monkeypatch, tmp_path):
+    file = tmp_path / 'token.txt'
+    file.write_text('pat_from_file\n')
+    monkeypatch.setattr(publik, 'TOKEN_FILE', file)
+    monkeypatch.setenv('PUBLIK_APP_TOKEN', 'pat_pretend')
+    assert publik.app_token() == 'pat_pretend'
+    monkeypatch.setenv('PUBLIK_APP_TOKEN', '')
+    assert publik.app_token() == 'pat_from_file' and publik.ready()

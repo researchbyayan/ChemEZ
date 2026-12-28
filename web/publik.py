@@ -21,6 +21,8 @@ MODEL = 'publik-balanced'
 ACTIVE_EVERY = 30 * 60
 UNREACHABLE = 'Publik could not be reached. Try again in a minute.'
 
+TOKEN_FILE = Path(__file__).parents[1] / 'publik-app-token.txt'
+
 
 def base_url():
     return ORIGIN + '/api/v1'
@@ -37,8 +39,16 @@ class PublikError(Exception):
     pass
 
 
+def app_token() -> str:
+    """The app's own token, from the same public file the desktop app ships."""
+    given = os.environ.get('PUBLIK_APP_TOKEN', '').strip()
+    if given or not TOKEN_FILE.is_file():
+        return given
+    return TOKEN_FILE.read_text(encoding='utf-8').strip()
+
+
 def ready() -> bool:
-    return os.environ.get('PUBLIK_APP_TOKEN', '').strip().startswith('pat_')
+    return app_token().startswith('pat_')
 
 
 def _body(response) -> dict:
@@ -55,7 +65,7 @@ async def install(client) -> dict:
         raise PublikError('Publik sign-in is not set up on this website yet. Use Google or your email address instead.')
     install_id = str(uuid4())
     response = await client.post(base_url() + '/installs', json={
-        'app_token': os.environ['PUBLIK_APP_TOKEN'].strip(), 'app_slug': APP_SLUG, 'app_version': app_version(), 'os': 'web',
+        'app_token': app_token(), 'app_slug': APP_SLUG, 'app_version': app_version(), 'os': 'web',
         'install_id': install_id, 'disclosure_version': 1, 'dialects': ['chat_completions']})
     key = _body(response).get('key')
     if response.status_code != 201 or not isinstance(key, str) or not key.startswith('pk_'):

@@ -23,7 +23,7 @@ RUN useradd --system --create-home chemez
 COPY core/backend/chemez core/backend/chemez
 COPY core/backend/vendor core/backend/vendor
 COPY web/*.py web/
-COPY package.json ./
+COPY package.json publik-app-token.txt ./
 COPY --from=screens /app/dist-web dist-web
 ENV PYTHONPATH=/app/core/backend:/app/core/backend/vendor:/app PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 USER chemez

@@ -15,6 +15,7 @@ dist
 dist-web
 release
 release-*
+!release-config
 tmp
 test-results
 website
@@ -22,4 +23,3 @@ docs
 evaluation
 **/__pycache__
 **/.pytest_cache
-publik-app-token.txt
