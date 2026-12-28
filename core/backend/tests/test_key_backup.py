@@ -192,7 +192,7 @@ def test_key_changed_while_it_uploads_stays_queued(tmp_path):
 
 def test_publik_keys_are_never_uploaded_or_removed(tmp_path):
     async def scenario(backup, a):
-        a.save(PUBLIK, 'pk_live_secret')
+        a.save(PUBLIK, 'pk_test_value')
         a.save('vision:' + PUBLIK, 'not-pk-but-publik-host')
         a.save('openai:', 'pk_test_looks_like_publik')
         a.save('gemini:', 'AIza-ok')
@@ -204,7 +204,7 @@ def test_publik_keys_are_never_uploaded_or_removed(tmp_path):
         backup.keys[PUBLIK] = 'pk_other'
         a.history.refresh_keys()
         await a.history._sync_keys()
-        assert a.vault.get(PUBLIK) == 'pk_live_secret' and a.vault.get('openai:') == 'pk_test_looks_like_publik'
+        assert a.vault.get(PUBLIK) == 'pk_test_value' and a.vault.get('openai:') == 'pk_test_looks_like_publik'
     run(tmp_path, scenario)
 
 

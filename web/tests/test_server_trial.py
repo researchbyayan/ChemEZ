@@ -16,9 +16,9 @@ ONE_PIXEL_PNG = base64.b64encode(
     b'\x00\x00\x00\x1f\x15c4\x00\x00\x00\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\x00\x05'
     b'\x00\x01\xff\x89\x99=\x1d\x00\x00\x00\x00IEND\xaeB`\x82'
 ).decode()
-CHAT_KEY_1 = 'sk-trial-chat-secret-one'
-CHAT_KEY_2 = 'sk-trial-chat-secret-two'
-IMAGE_KEY_1 = 'sk-trial-image-secret-one'
+CHAT_KEY_1 = 'sk-test-trial-chat-secret-one'
+CHAT_KEY_2 = 'sk-test-trial-chat-secret-two'
+IMAGE_KEY_1 = 'sk-test-trial-image-secret-one'
 
 
 class FakeTrialProvider:

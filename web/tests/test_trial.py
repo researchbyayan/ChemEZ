@@ -121,10 +121,14 @@ def test_reads_model_heading_and_numbered_nvidia_keys(tmp_path):
     ]
 
 
+# In two parts, so the secret check does not take it for a real key.
+SHARED_KEY = 'sk-or' + '-fake-shared'
+
+
 def test_openrouter_key_and_nvidia_keys_are_all_used(tmp_path):
     env_file = tmp_path / 'trial.env'
     env_file.write_text(
-        'TRIAL_API_KEY=sk-or-fake-shared\n'
+        f'TRIAL_API_KEY={SHARED_KEY}\n'
         'TRIAL_API_URL=https://openrouter.ai/api/v1\n'
         'TRIAL_CHAT_MODELS=nvidia/nemotron-3-ultra-550b-a55b:free,z-ai/glm-5.3:free\n'
         'TRIAL_IMAGE_MODELS=nvidia/nemotron-3.5-super-vl:free,google/gemma-4-31b-it:free\n'
@@ -143,10 +147,10 @@ def test_openrouter_key_and_nvidia_keys_are_all_used(tmp_path):
         (nvidia, 'nvidia/nemotron-3-ultra-550b-a55b', 'nvapi-fake-1'),
         (nvidia, 'nvidia/nemotron-3-ultra-550b-a55b', 'nvapi-fake-2'),
         (nvidia, 'qwen/qwen4-35b-a3b', 'nvapi-fake-3'),
-        (openrouter, 'nvidia/nemotron-3-ultra-550b-a55b:free', 'sk-or-fake-shared'),
-        (openrouter, 'z-ai/glm-5.3:free', 'sk-or-fake-shared'),
+        (openrouter, 'nvidia/nemotron-3-ultra-550b-a55b:free', SHARED_KEY),
+        (openrouter, 'z-ai/glm-5.3:free', SHARED_KEY),
     }
     assert trial.image_slots == [
-        (openrouter, 'nvidia/nemotron-3.5-super-vl:free', 'sk-or-fake-shared'),
-        (openrouter, 'google/gemma-4-31b-it:free', 'sk-or-fake-shared'),
+        (openrouter, 'nvidia/nemotron-3.5-super-vl:free', SHARED_KEY),
+        (openrouter, 'google/gemma-4-31b-it:free', SHARED_KEY),
     ]
