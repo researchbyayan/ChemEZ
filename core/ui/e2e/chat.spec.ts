@@ -975,3 +975,15 @@ test('the microphone offers the dictation download first, shows progress and say
   await push({state:'ready'});await expect(page.getByText('Dictation is ready.')).toBeVisible();
   await push({state:'unavailable'});await mic.click();await expect(dialog).toContainText('not available for this computer yet');
 });
+
+test('double-tapping or double-clicking the empty message box uses the suggested question, as Tab does',async({browser})=>{
+ const context=await browser.newContext({viewport:{width:390,height:760},hasTouch:true,isMobile:true});const page=await context.newPage();
+ await mockDesktop(page);await page.goto('/');
+ const input=page.getByRole('textbox',{name:'Chemistry question'});await input.fill('Draw ethanol');await input.press('Enter');
+ await expect.poll(()=>input.getAttribute('placeholder')).toContain('Why is ethanol polar?');
+ const tapTwice=async()=>{const box=(await input.boundingBox())!;for(let i=0;i<2;i++)await page.touchscreen.tap(box.x+40,box.y+box.height/2);};
+ await tapTwice();await expect(input).toHaveValue('Why is ethanol polar?');
+ await input.fill('my own words');await tapTwice();await expect(input).toHaveValue('my own words');
+ await input.fill('');await input.dblclick();await expect(input).toHaveValue('Why is ethanol polar?');
+ await context.close();
+});
