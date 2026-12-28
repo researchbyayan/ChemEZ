@@ -7,8 +7,9 @@ import {dropCopy,readCopy,writeCopy} from './studyCopy';
 
 const BASE=import.meta.env.BASE_URL,API=BASE+'api/';
 const MAX_ANSWER=16_000_000,RESTORE=428;
-type Account=Awaited<ReturnType<NonNullable<Bridge['account']>>>&{restore?:boolean};
+type Account=Awaited<ReturnType<NonNullable<Bridge['account']>>>&{restore?:boolean;trial?:{left:number;started:boolean}};
 let who:Account|null=null;
+let guest:{left:number;started:boolean}|null=null;  // free questions before signing in
 let leaving=false;
 
 async function call(method:string,path:string,body?:unknown,signal?:AbortSignal,again=true):Promise<Response>{
@@ -24,8 +25,8 @@ async function call(method:string,path:string,body?:unknown,signal?:AbortSignal,
   if(response.status===RESTORE&&again){await restore();return call(method,path,body,signal,false);}
   const detail=await response.json().then(value=>value?.detail,()=>null);
   // The session ended while the page was open: reload once, so the sign-in window opens.
-  if(response.status===401&&who?.method&&!leaving){leaving=true;location.reload();}
-  throw new Error(typeof detail==='string'?detail:Array.isArray(detail)&&typeof detail[0]?.msg==='string'?detail[0].msg.replace(/^Value error, /,''):response.status>=500?'ChemEZ is starting or busy. Try again in a moment.':'That request was not accepted.');
+  if(response.status===401&&path!=='account'&&who?.method&&!leaving){leaving=true;location.reload();}
+  throw new Error(typeof detail==='string'?detail:Array.isArray(detail)&&typeof detail[0]?.msg==='string'?detail[0].msg.replace(/^Value error, /,''):response.status>=500?'ChemEZ is starting or busy. Try again in a moment.':response.status===402?'You have used your free questions. Sign in and connect your own AI service to keep going.':response.status===403?'Sign in and connect your own AI service to use this.':'That request was not accepted.');
 }
 const get=async(path:string)=>(await call('GET',path)).json();
 const post=async(path:string,body:unknown={})=>(await call('POST',path,body)).json();
@@ -52,6 +53,7 @@ let asking:Promise<Account>|null=null;
 function account():Promise<Account>{
   return asking??=get('account').then(async(value:Account)=>{
     who=value;
+    guest=value.method?null:value.trial??null;
     if(value.method){if(value.restore)await restore();else saveStudy();}
     return value;
   }).finally(()=>{asking=null;});
@@ -120,15 +122,27 @@ async function openLink(value:string){
 
 const request=async(command:string,payload?:unknown)=>{
   const [method,route]=protocol.resolveRoute(command,payload);
+  const current=who??await account();
   // Before anyone signs in there is nothing to show, and the sign-in window is about to open.
-  if(!(who??await account()).method){
+  if(!current.method&&!guest){
     if(command==='getConfig')return {config:null,has_key:false,warning:''} satisfies ConfigState;
     if(['listConversations','searchConversations','listDiagrams'].includes(command))return [];
     const empty=protocol.signedOutStudy(command);
     if(empty!==undefined)return empty;
   }
+  if(!current.method&&guest){
+    if(command==='getConfig')return {config:{provider:'openai',model:'Free Trial',endpoint:''},has_key:true,ready:true,warning:''} satisfies ConfigState;
+    if(command==='suggestQuestion')return {question:''};
+    if(command==='listDiagrams')return [];
+    // Looking around costs the server nothing until the first question.
+    if(['listConversations','searchConversations'].includes(command)&&!guest.started)return [];
+    if(!guest.started){
+      const empty=protocol.signedOutStudy(command);
+      if(empty!==undefined)return empty;
+    }
+  }
   const result=await (await call(method,'backend'+route,protocol.requestBody(command,payload))).json();
-  if(CHANGES_STUDY.test(command))saveStudy();
+  if(current.method&&CHANGES_STUDY.test(command))saveStudy();
   return result;
 };
 type Credits={entries:(import('../About').Credit)[]};
@@ -144,7 +158,7 @@ export function createWebBridge():Bridge{
   const back=new URLSearchParams(location.search);
   let problem=back.get('signin')?.slice(0,200)||OPENROUTER_OUTCOMES[back.get('openrouter')||'']||'';
   if(back.size)history.replaceState(null,'',location.pathname);
-  const signedIn=async()=>{who=null;await account();return {ok:true,config:await request('getConfig') as ConfigState};};
+  const signedIn=async()=>{who=null;guest=null;await account();return {ok:true,config:await request('getConfig') as ConfigState};};
   let attempt=0;
   return {
     platform:'web',
@@ -164,9 +178,9 @@ export function createWebBridge():Bridge{
     cancelSignIn:async()=>{attempt++;closePublik();},
     resetPassword:email=>post('reset-password',{email}),
     sendVerificationEmail:email=>post('verify-email',{email}),
-    signOut:async()=>{await saving;const result=await post('sign-out');who=null;return result;},
+    signOut:async()=>{await saving;const result=await post('sign-out');who=null;guest=null;return result;},
     getProfile:async()=>(who??await account()).method?get('profile'):null,
-    saveProfile:async profile=>{const result=await (await call('PUT','profile',profile)).json();if(result.signed_out)who=null;return result;},
+    saveProfile:async profile=>{const result=await (await call('PUT','profile',profile)).json();if(result.signed_out){who=null;guest=null;}return result;},
     exportData:async()=>{
       const [profile,study,chats]=await Promise.all([get('profile'),get('backend/study/export').catch(()=>null),get('backend/conversations') as Promise<Conversation[]>]);
       const conversations=[];let skipped=0;
@@ -177,7 +191,7 @@ export function createWebBridge():Bridge{
     deleteAllChats:()=>post('delete-chats'),
     deleteAccount:async confirm=>{
       const key=who?.account_key,result=await post('delete-account',{confirm});
-      if(result.ok){who=null;if(key)await dropCopy(key).catch(()=>{});}
+      if(result.ok){who=null;guest=null;if(key)await dropCopy(key).catch(()=>{});}
       return result;
     },
     publikStatus:()=>get('publik/status'),
@@ -189,6 +203,7 @@ export function createWebBridge():Bridge{
       const controller=answer=new AbortController();
       try{
         const response=await call('POST','backend/chat',payload,controller.signal);
+        if(guest)guest.started=true;
         await readEvents(response.body!,send);
       }catch(error){
         if(!controller.signal.aborted)send({type:'error',message:error instanceof Error&&error.name!=='TypeError'?error.message:'The connection was lost before the answer finished. Try again.'});

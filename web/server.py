@@ -21,12 +21,14 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from . import accounts, publik
 from .seal import Seal
 from .sessions import Busy, Sessions, SignedOut, profile_from
+from .trial import Trial
 
 BASE = '/chemez'
 API = BASE + '/api/'
 BACKEND = API + 'backend'
 # Exactly what the screens use. Switching accounts and health checks stay inside the server.
 ALLOWED = re.compile(r'^/(?:config(?:/(?:vision(?:/test)?|models|test))?|credentials|references/resolve|diagrams|structure/(?:3d|analysis)|conversations(?:/[^/]+(?:/(?:rewind|suggest))?)?|chat|study/.+|tutor/.+|mastery(?:/.+)?)$')
+GUEST = re.compile(r'^(?:(?:GET|POST|PATCH|DELETE) /conversations(?:/[^/]+(?:/rewind)?)?|POST /(?:chat|diagrams|structure/(?:3d|analysis)|references/resolve)|GET /(?:config|study/.+|tutor/.+)|(?:GET|POST|DELETE) /mastery(?:/.+)?)$')
 MAX_BODY = 24 * 1024 * 1024
 COOKIE_DAYS = 90
 COOKIE_ROOM = 3800  # browsers drop cookies over about 4,096 characters
@@ -53,7 +55,7 @@ class Limiter:
             times.append(now)
 
 
-def create_web_app(public_url: str, files: Path, secret: str, sessions: Sessions | None = None, auth_client=None, google_ready=True) -> FastAPI:
+def create_web_app(public_url: str, files: Path, secret: str, sessions: Sessions | None = None, auth_client=None, google_ready=True, trial: Trial | None = None) -> FastAPI:
     public_url = public_url.rstrip('/')
     origin = '{0.scheme}://{0.netloc}'.format(urlparse(public_url))
     secure = origin.startswith('https://')
@@ -187,17 +189,25 @@ def create_web_app(public_url: str, files: Path, secret: str, sessions: Sessions
     async def health():
         return {'ok': True}
 
+    def signed_out_account(request, **more):
+        if not trial:
+            return JSONResponse({'method': None, 'google_ready': google_ready, **more})
+        guest = trial.guest(request.cookies.get('chemez_trial'))
+        started = sessions.name({'id': guest.name, 'method': 'guest', 'subject': 'guest:' + guest.name}) in sessions.open_sessions
+        response = JSONResponse({'method': None, 'google_ready': google_ready, 'trial': {'left': trial.left(guest), 'started': started}, **more})
+        keep(response, 'chemez_trial', trial.cookie(guest))
+        return response
+
     @app.get(API + 'account')
     async def account(request: Request):
-        nobody = {'method': None, 'google_ready': google_ready}
         if not request.cookies.get('chemez_session'):
-            return nobody
+            return signed_out_account(request)
         try:
             session = await session_of(request)
         except HTTPException as exc:
             if exc.status_code != 401:
                 raise
-            response = JSONResponse({**nobody, 'expired': True})
+            response = signed_out_account(request, expired=True)
             forget(response, 'chemez_session')
             return response
         who, profile = session.identity, session.profile
@@ -507,9 +517,30 @@ def create_web_app(public_url: str, files: Path, secret: str, sessions: Sessions
                     raise HTTPException(413, 'These images are too large to send together. Attach fewer, or smaller ones.')
             if '..' in path or not ALLOWED.match(path):
                 raise HTTPException(404, 'Not found.')
-            session = await session_of(request)
-            if not session.study_ready:
-                raise HTTPException(RESTORE, 'Restore first.')
+            guest = None if identity_of(request) or not trial else trial.guest(request.cookies.get('chemez_trial'))
+            asking = guest and path == '/chat'
+            if guest:
+                if not GUEST.match(scope['method'] + ' ' + path):
+                    raise HTTPException(403, 'Sign in and connect your own AI service to use this.')
+                if asking and guest.asking:
+                    raise HTTPException(409, 'An answer is already being generated.')
+                refusal = asking and trial.refusal(guest, visitor(request))
+                if refusal:
+                    raise HTTPException(402, refusal)
+                if asking:
+                    trial.begin(guest)
+                try:
+                    session = await sessions.guest(trial, guest)
+                except BaseException as exc:
+                    if asking:
+                        trial.finish(guest, '')
+                    if isinstance(exc, Busy):
+                        raise HTTPException(503, 'ChemEZ is full right now. Try again in a few minutes.') from None
+                    raise
+            else:
+                session = await session_of(request)
+                if not session.study_ready:
+                    raise HTTPException(RESTORE, 'Restore first.')
         except HTTPException as exc:
             await JSONResponse({'detail': exc.detail}, exc.status_code, {'Cache-Control': 'no-store'})(scope, receive, send)
             return
@@ -519,15 +550,25 @@ def create_web_app(public_url: str, files: Path, secret: str, sessions: Sessions
         async def reply(message):
             if message['type'] == 'http.response.start':
                 # x-accel-buffering and no-transform ask proxies to pass each word on at once.
-                changed = Response()
-                update_cookies(request, changed, session)
-                cookies = [pair for pair in changed.raw_headers if pair[0] == b'set-cookie']
+                cookies = []
+                if not guest:
+                    changed = Response()
+                    update_cookies(request, changed, session)
+                    cookies = [pair for pair in changed.raw_headers if pair[0] == b'set-cookie']
+                else:
+                    changed = Response()
+                    keep(changed, 'chemez_trial', trial.cookie(guest))
+                    cookies = [pair for pair in changed.raw_headers if pair[0] == b'set-cookie']
                 message = {**message, 'headers': [*message.get('headers', []), *cookies, (b'cache-control', b'no-store, no-transform'), (b'x-accel-buffering', b'no'), (b'x-content-type-options', b'nosniff')]}
+            elif asking and guest.asking and not message.get('more_body'):
+                trial.finish(guest, visitor(request))  # before the last byte, so the next question sees the new count
             await send(message)
         session.active += 1
         try:
             await session.app(inner, receive, reply)
         finally:
+            if asking and guest.asking:
+                trial.finish(guest, visitor(request))
             session.active -= 1
             session.used = time.monotonic()
 
@@ -554,7 +595,7 @@ def main():
     secret = os.environ.get('CHEMEZ_WEB_SECRET', '')
     if not secret and public_url.startswith('http://127.0.0.1'):
         secret = secrets.token_hex(32)  # a local try-out: sign-ins end with the program
-    uvicorn.run(create_web_app(public_url, files, secret, google_ready=os.environ.get('CHEMEZ_WEB_GOOGLE') == '1'), host=os.environ.get('HOST', '0.0.0.0'), port=port, log_level='warning', access_log=False, timeout_graceful_shutdown=25)
+    uvicorn.run(create_web_app(public_url, files, secret, google_ready=os.environ.get('CHEMEZ_WEB_GOOGLE') == '1', trial=Trial.from_environment()), host=os.environ.get('HOST', '0.0.0.0'), port=port, log_level='warning', access_log=False, timeout_graceful_shutdown=25)
 
 
 if __name__ == '__main__':

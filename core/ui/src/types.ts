@@ -65,7 +65,7 @@ export interface Bridge {
   onDictation?(callback:(value:DictationState)=>void):()=>void;
   transcribe?(wavBase64:string):Promise<{text:string}>;
   onShellAction?(listener:(action:'new-chat'|'quick-ask'|'session-expired')=>void):()=>void;
-  account?():Promise<{method:'google'|'email'|'publik'|'test'|null;account_key?:string;google_ready:boolean;profile_complete?:boolean;name?:string;email?:string;expired?:boolean;offline?:boolean;problem?:string}>;
+  account?():Promise<{method:'google'|'email'|'publik'|'test'|null;account_key?:string;google_ready:boolean;profile_complete?:boolean;name?:string;email?:string;expired?:boolean;offline?:boolean;problem?:string;trial?:{left:number;started:boolean}}>;
   signIn?(method:'google'|'email'|'publik',credentials?:{email:string;password:string;mode:'login'|'signup'}):Promise<{ok:boolean;code?:string;message?:string;config?:ConfigState;signed_out?:boolean}>;
   cancelSignIn?():Promise<void>;
   resetPassword?(email:string):Promise<{ok:boolean;message?:string}>;

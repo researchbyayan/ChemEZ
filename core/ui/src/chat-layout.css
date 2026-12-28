@@ -1126,3 +1126,8 @@ main:has(.welcome) .composer-area:has(.slash-menu){z-index:20}
 :root .app-shell .sign-in-dialog .level-intro{margin-bottom:16px}
 :root .app-shell .sign-in-dialog .sign-in-divider{margin:12px 0}
 :root .app-shell .utility-dialog.sign-in-dialog{max-height:calc(100vh - 32px);padding:28px 28px 20px!important}
+
+/* Guest trial counter under the composer. */
+.trial-note b{ font-weight:600; color:#cfe2d6; }
+:root .app-shell .trial-note button{ display:inline!important; min-height:0!important; padding:0!important; margin:0!important; background:none!important; border:0!important; box-shadow:none!important; color:#9aefae!important; font:inherit; font-weight:600; cursor:pointer; }
+:root .app-shell .trial-note button:hover{ text-decoration:underline; }

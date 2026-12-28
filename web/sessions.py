@@ -25,6 +25,7 @@ from chemez.storage import Credentials
 
 from . import accounts, publik
 from .net import PublicOnlyTransport
+from .trial import CONFIG as TRIAL_CONFIG, MAX_GUESTS
 
 IDLE_SECONDS = 20 * 60
 MAX_SESSIONS = 20
@@ -234,7 +235,7 @@ class Sessions:
 
     @staticmethod
     def name(identity):
-        return hashlib.sha256(json.dumps([identity['id'], identity['subject']]).encode()).hexdigest()
+        return hashlib.sha256(json.dumps([identity.get('id', ''), identity['subject']]).encode()).hexdigest()
 
     async def get(self, identity, settings=None, profile=None) -> Session:
         name = self.name(identity)
@@ -252,12 +253,39 @@ class Sessions:
                 self.open_sessions[name] = session
             else:
                 try:
-                    await session.renew()
+                    if session.identity.get('method') != 'guest':
+                        await session.renew()
                 except SignedOut:
                     await self.drop(identity)
                     raise
                 except httpx.HTTPError:
                     pass  # chats wait in the queue until the sign-in service answers again
+            session.used = time.monotonic()
+            return session
+
+    async def guest(self, trial, person) -> Session:
+        """A temporary copy for someone trying ChemEZ without an account. Nothing in it is saved online."""
+        identity = {'id': person.name, 'method': 'guest', 'subject': 'guest:' + person.name}
+        name = self.name(identity)
+        async with self.locks.setdefault(name, asyncio.Lock()):
+            session = self.open_sessions.get(name)
+            if session is None:
+                guests = [item for item in self.open_sessions.values() if item.identity.get('method') == 'guest']
+                if len(guests) >= MAX_GUESTS:
+                    oldest = min(guests, key=lambda item: item.used)
+                    if time.monotonic() - oldest.used < 60 or not await self._retire(oldest):
+                        self.locks.pop(name, None)
+                        raise Busy
+                await self.make_room()
+                session = Session(identity, self.http, trial.provider_for(person))
+                try:
+                    session.study_ready = True
+                    (await session.client.put('/config', json=TRIAL_CONFIG)).raise_for_status()
+                except BaseException:
+                    await session.close()
+                    self.locks.pop(name, None)
+                    raise
+                self.open_sessions[name] = session
             session.used = time.monotonic()
             return session
 
@@ -290,7 +318,8 @@ class Sessions:
             await asyncio.sleep(60)
             for session in list(self.open_sessions.values()):
                 try:
-                    await session.renew()
+                    if session.identity.get('method') != 'guest':
+                        await session.renew()
                     if time.monotonic() - session.used > IDLE_SECONDS:
                         await self._retire(session)
                     elif session.identity['method'] == 'publik':

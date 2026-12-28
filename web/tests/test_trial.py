@@ -1,0 +1,78 @@
+import asyncio
+
+import pytest
+
+from chemez.providers import ProviderError
+from web.trial import Trial, read_settings
+
+
+class FakeTrialProvider:
+    asked = []
+    broken = set()
+
+    def __init__(self, config, key, transport=None):
+        self.config = config
+        self.key = key
+
+    async def stream(self, messages, system=None):
+        model = self.config['model']
+        self.asked.append((self.config['endpoint'], model, self.key))
+        if model in self.broken:
+            raise ProviderError('rate limited')
+        yield 'Water is H2O.'
+
+
+def _collect(coro):
+    async def run():
+        return ''.join([chunk async for chunk in coro])
+    return asyncio.run(run())
+
+
+def test_read_settings_from_trial_env(tmp_path):
+    env_file = tmp_path / 'trial.env'
+    env_file.write_text(
+        '# Shared LabEZ trial bank\n'
+        'TRIAL_USES=5\n'
+        'TRIAL_CHAT_1=https://integrate.api.nvidia.com/v1|nvidia/nemotron-3|k1\n'
+        'TRIAL_IMAGE_1=https://integrate.api.nvidia.com/v1|meta/vision|kv1\n'
+    )
+    settings = read_settings({'TRIAL_ENV_FILE': str(env_file)})
+    assert settings['TRIAL_USES'] == '5'
+    assert 'nemotron-3' in settings['TRIAL_CHAT_1']
+    assert 'vision' in settings['TRIAL_IMAGE_1']
+
+
+def test_cycling_failover_and_image_routing():
+    FakeTrialProvider.asked, FakeTrialProvider.broken = [], {'nvidia/nemotron-3'}
+    trial = Trial(
+        {
+            'TRIAL_CHAT_1': 'https://integrate.api.nvidia.com/v1|nvidia/nemotron-3|k1',
+            'TRIAL_CHAT_2': 'https://integrate.api.nvidia.com/v1|deepseek-ai/deepseek|k2',
+            'TRIAL_IMAGE_1': 'https://integrate.api.nvidia.com/v1|meta/vision|kv1',
+            'TRIAL_USES': '5',
+            'TRIAL_DAILY_MAX': '50',
+        },
+        provider=FakeTrialProvider,
+    )
+    guest = trial.guest('')
+    trial.begin(guest)
+    out = _collect(trial.stream(guest, [{'role': 'user', 'content': 'Hi'}], 'You are ChemEZ.'))
+    trial.finish(guest, 'from:127.0.0.1')
+    assert out == 'Water is H2O.'
+    assert FakeTrialProvider.asked == [
+        ('https://integrate.api.nvidia.com/v1', 'nvidia/nemotron-3', 'k1'),
+        ('https://integrate.api.nvidia.com/v1', 'deepseek-ai/deepseek', 'k2'),
+    ]
+    assert trial.left(guest) == 4
+
+    FakeTrialProvider.asked = []
+    trial.begin(guest)
+    _collect(trial.stream(guest, [{'role': 'user', 'content': {'text': 'See?', 'images': ['abc']}}], 'You are ChemEZ.'))
+    trial.finish(guest, 'from:127.0.0.1')
+    assert FakeTrialProvider.asked == [('https://integrate.api.nvidia.com/v1', 'meta/vision', 'kv1')]
+    assert trial.left(guest) == 3
+
+
+def test_openrouter_rejects_paid_models():
+    with pytest.raises(RuntimeError):
+        Trial({'TRIAL_API_KEY': 'fake', 'TRIAL_API_URL': 'https://openrouter.ai/api/v1', 'TRIAL_CHAT_MODELS': 'openai/gpt-4o'})

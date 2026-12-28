@@ -267,17 +267,23 @@ export default function App(){
   const [aboutYouDismissible,setAboutYouDismissible]=useState(false);
   const [aboutYouName,setAboutYouName]=useState('');
   const [pendingConfig,setPendingConfig]=useState<ConfigState|undefined>(undefined);
+  const [trialLeft,setTrialLeft]=useState<number|null>(null);
+  const trialLeftRef=useRef<number|null>(null);trialLeftRef.current=trialLeft;
+  const TRIAL_OVER='You have used your free questions. Sign in and connect your own AI service to keep going.';
   const syncAccountInfo=()=>{
     void window.chemez.account?.().then(account=>{
       setGoogleReady(account.google_ready);
-      setAccountMethod(account.method);switchFolders(account.account_key);
+      setAccountMethod(account.method);
+      setTrialLeft(account.trial?.left??null);
+      switchFolders(account.account_key);
       setAccountEmail(account.email);
       if(account.name)setAboutYouName(account.name);
     }).catch(()=>{});
   };
-  useEffect(()=>{let active=true;void window.chemez.account?.().then(account=>{if(!active)return;setGoogleReady(account.google_ready);setAccountMethod(account.method);switchFolders(account.account_key);setAccountEmail(account.email);if(account.name)setAboutYouName(account.name);if(!account.method)setSignIn({googleReady:account.google_ready,error:account.problem?account.problem:account.offline?'ChemEZ needs internet to sign in. Check your connection and try again.':account.expired?'Your session expired. Please sign in again.':undefined});else{if(account.problem)setToast({text:account.problem});void window.chemez.getProfile?.().then(p=>{if(active)setAccountProfile(p);}).catch(()=>{});if(account.profile_complete===false&&account.method!=='test'){setAboutYouDismissible(false);setAboutYouOpen(true);}}},()=>{if(active)setSignIn({googleReady:false,error:'Your sign-in could not be checked. Try signing in again.'});});return()=>{active=false;};},[]);
+  useEffect(()=>{let active=true;void window.chemez.account?.().then(account=>{if(!active)return;setGoogleReady(account.google_ready);setAccountMethod(account.method);switchFolders(account.account_key);setAccountEmail(account.email);if(account.name)setAboutYouName(account.name);if(!account.method){const problem=account.problem?account.problem:account.offline?'ChemEZ needs internet to sign in. Check your connection and try again.':account.expired?'Your session expired. Please sign in again.':undefined;setTrialLeft(account.trial?.left??null);if(!account.trial||problem)setSignIn({googleReady:account.google_ready,error:problem,canClose:!!account.trial});}else{setTrialLeft(null);if(account.problem)setToast({text:account.problem});void window.chemez.getProfile?.().then(p=>{if(active)setAccountProfile(p);}).catch(()=>{});if(account.profile_complete===false&&account.method!=='test'){setAboutYouDismissible(false);setAboutYouOpen(true);}}},()=>{if(active)setSignIn({googleReady:false,error:'Your sign-in could not be checked. Try signing in again.'});});return()=>{active=false;};},[]);
   // The sign-in dialog stays up until the profile is known, so nothing can be used before About you and its consent.
   const signedIn=async(state?:ConfigState)=>{
+    setTrialLeft(null);
     const profile=window.chemez.getProfile?await window.chemez.getProfile().catch(()=>null):undefined;
     // An unsent draft belongs to the person who typed it.
     if(signIn?.canClose)drafts.current.clear();
@@ -287,7 +293,7 @@ export default function App(){
     if(!profile){setPendingConfig(state);setAboutYouDismissible(false);setAboutYouOpen(true);return;}
     setAboutYouName(profile.name);setLevel(profile.level);saveLevel(profile.level);setLevelOpen(false);if(!(state?.ready??state?.has_key))setSettings(true);
   };
-  const signedOut=(message?:string)=>{drafts.current.clear();newChat();setConversations([]);setSettings(false);setLibrary(false);setSessionExpired(false);setAccountOpen(false);setAboutYouOpen(false);setAccountMethod(null);switchFolders('');setAccountEmail(undefined);setAccountProfile(null);setAboutYouName('');setSignIn({googleReady,error:message});};
+  const signedOut=(message?:string)=>{drafts.current.clear();newChat();setConversations([]);setSettings(false);setLibrary(false);setSessionExpired(false);setAccountOpen(false);setAboutYouOpen(false);setAccountMethod(null);switchFolders('');setAccountEmail(undefined);setAccountProfile(null);setAboutYouName('');setTrialLeft(null);setSignIn({googleReady,error:message});void window.chemez.account?.().then(account=>{if(!account.trial)return;setTrialLeft(account.trial.left);if(!message){setSignIn(null);void refresh().catch(e=>setError(errorMessage(e)));}}).catch(()=>{});};
   const aboutYouDone=(profile:UserProfile)=>{setAccountProfile(profile);setAboutYouName(profile.name);setLevel(profile.level);saveLevel(profile.level);setLevelOpen(false);setAboutYouOpen(false);const wasEditing=aboutYouDismissible;setAboutYouDismissible(false);if(wasEditing)return;const next=pendingConfig??config;setPendingConfig(undefined);if(!(next?.ready??next?.has_key))setSettings(true);};
   const chooseLevel=(value:Level)=>{const firstRun=level===null;setLevel(value);saveLevel(value);setLevelOpen(false);if(firstRun&&!(config.ready??config.has_key))setSettings(true);};
   // Repaint after big view changes so the transparent window drops stale pixels (ghosted
@@ -343,6 +349,7 @@ export default function App(){
         if(!submissionStarted.current&&submission.current&&activity.current===runActivity.current){const draft=submission.current;setInput(current=>current||draft.text);setImages(current=>current.length?current:draft.images);setMessages(items=>items.filter(message=>!message.id.startsWith('pending-')));}
         submission.current=null;
         setBusy(false);setStatus('');
+        if(trialLeftRef.current!==null)void window.chemez.account?.().then(account=>setTrialLeft(account.trial?.left??null)).catch(()=>{});
         void refresh().catch(e=>setError(errorMessage(e)));
         const completedActivity=activity.current;
         if(showing&&completedId)void window.chemez.request('getConversation',completedId).then(data=>{if(cidRef.current===completedId&&activity.current===completedActivity)setMessages(data.messages);}).catch(e=>setError(errorMessage(e)));
@@ -381,6 +388,7 @@ export default function App(){
     const selected=retry?(retry.command?'/'+retry.command:''):fromComposer&&slash?slash:typed&&COMMAND_NAMES[typed]?typed:'';
     if(selected)text=selected+' '+text.trim().replace(/^\/\w+\s*/,'');
     if(attached.length&&config.image_support==='unsupported'){setError('This model accepts text only. Add an Image reader or choose a vision-capable chat model in Model & API. Your attachments are still here.');return;}
+    if(trialLeft===0){setSignIn({googleReady,canClose:true,error:TRIAL_OVER});return;}
     if(!(config.ready??config.has_key)||!config.config){setSettings(true);return;}
     if(fromComposer&&selected)setSlash('');
     activity.current++;
@@ -495,7 +503,7 @@ export default function App(){
         </nav>
         {(archived||conversations.some(chat=>chat.archived))&&<button className="navigation-action" aria-pressed={archived} onClick={()=>{setArchived(!archived);setSearch('');setChatMenu(null);}}><i className="fas fa-archive" aria-hidden="true"/><span>{archived?'Back to chats':'Archived chats'}</span></button>}
         <button className="navigation-action" onClick={()=>setHelp(true)} title="Keyboard shortcuts"><i className="far fa-keyboard" aria-hidden="true"/><span>Keyboard shortcuts</span></button>
-        <button className="navigation-action account-entry" aria-label="Account" title="Account settings" onClick={()=>{if(accountMethod&&accountMethod!=='test')setAccountOpen(true);else setSignIn({googleReady,canClose:true});}}><i className="far fa-user-circle" aria-hidden="true"/><span>{accountProfile?.name||aboutYouName||'Account'}</span></button>
+        <button className="navigation-action account-entry" aria-label="Account" title="Account settings" onClick={()=>{if(accountMethod&&accountMethod!=='test')setAccountOpen(true);else setSignIn({googleReady,canClose:true});}}><i className="far fa-user-circle" aria-hidden="true"/><span>{accountProfile?.name||aboutYouName||(trialLeft!==null?'Sign In':'Account')}</span></button>
         <button className="appearance-trigger" aria-label="Settings" title="Settings" onClick={()=>setAppearance(true)}><i className="fas fa-cog" aria-hidden="true"/><span>Settings</span></button>
 
       </aside>
@@ -568,7 +576,7 @@ export default function App(){
               <span className="send-stack">{!onWeb&&<button className={'voice-circle-btn'+(voiceState==='recording'?' recording':'')} type="button" disabled={busy||voiceState==='transcribing'} onClick={()=>void toggleVoice()} aria-label={voiceState==='recording'?'Stop recording':voiceState==='transcribing'?'Transcribing…':'Voice dictation'} aria-pressed={voiceState==='recording'} title="Offline voice dictation (Whisper tiny.en)"><i className={voiceState==='recording'?'fas fa-stop':voiceState==='transcribing'?'fas fa-circle-notch fa-spin':'fas fa-microphone'} aria-hidden="true"/></button>}{busy&&!here?<button className="send-button" type="button" disabled title="Another chat is still answering. You can send when it finishes." aria-label="Send question (waiting for the other chat)"><i className="fas fa-arrow-up" aria-hidden="true"/></button>:busy?<button className="send-button stop" type="button" onClick={()=>void window.chemez.cancel()} aria-label="Stop generation"><i className="fas fa-stop" aria-hidden="true"/></button>:<button className="send-button" type="submit" disabled={!input.trim()&&!images.length} aria-label="Send question"><i className="fas fa-arrow-up" aria-hidden="true"/></button>}</span>
             </div>
           </form>
-          <div className="composer-caption"><span title={config.config?.model}>{config.config?.model||'Choose a model to begin'}</span><span>AI chemistry can be wrong. Check important details.</span></div>
+          <div className="composer-caption"><span title={config.config?.model}>{config.config?.model||'Choose a model to begin'}</span>{trialLeft===null?<span>AI chemistry can be wrong. Check important details.</span>:<span className="trial-note"><b>{trialLeft?`${trialLeft} Free Question${trialLeft===1?'':'s'} Left`:'No Free Questions Left'}</b> · <button type="button" onClick={()=>setSignIn({googleReady,canClose:true,error:trialLeft?undefined:TRIAL_OVER})}>Sign In</button> · Do not include personal information. AI can be wrong.</span>}</div>
         </div>
         {showingWelcome&&<HomeStart needsService={config!==STARTING_CONFIG&&!(config.ready??config.has_key)} paused={study.open||settings||appearance||!!signIn} onConnect={()=>setSettings(true)} onStudy={(tab,section='flashcards')=>openStudy(tab,{section})}/>}
       </main>
