@@ -36,6 +36,12 @@
 
 </div>
 
+## Use it in your browser
+
+Open **[ChemEZ on the web](https://labezhq.onrender.com/chemez/)**. There is nothing to install, and you can try a few questions before signing in. The first visit of the day can take about a minute while the server wakes up.
+
+ChemEZ is part of [LabEZ](https://labezhq.github.io/), with its biology sibling [BioEZ](https://github.com/researchbyayan/BioEZ), which covers 3D anatomy, proteins and DNA sequences. Google and email accounts work in both.
+
 ## Download
 
 > **ChemEZ 0.1.4 is out** as an unsigned build. It includes the bundled chemistry runtime and has passed the native packaged smoke suite. [Read the release notes](https://github.com/researchbyayan/ChemEZ/releases/tag/0.1.4).
@@ -102,7 +108,7 @@ Choose **Quick answer**, **Explain**, or **Mechanism** for the amount of detail 
 
 ## Connect a model
 
-Open **Settings → Model & API**, then sign in to OpenRouter or connect your own API key. ChemEZ supports Google Gemini, OpenAI, Anthropic, NVIDIA, and OpenAI-compatible endpoints. Model availability, image support, pricing, and quotas depend on the provider.
+Open **Settings → Model & API**, then sign in to OpenRouter or connect your own API key. ChemEZ supports Google Gemini, OpenAI, Anthropic, NVIDIA, GitHub Models, and OpenAI-compatible endpoints. Model availability, image support, pricing, and quotas depend on the provider.
 
 For image questions, you can configure a separate **Image reader**. It observes the image and passes that observation to your chat model. You do not need a local LLM.
 
@@ -116,11 +122,26 @@ Explain the SN2 mechanism of hydroxide and bromomethane.
 
 Type `/` while writing a question, then **click** a command in the menu to activate it. Commands include comparison, synthesis, step-by-step work, nomenclature, lab questions, calculations, practice, and spectra.
 
+## Integrations
+
+| | Connects to |
+| :--- | :--- |
+| **AI models** | Gemini, OpenAI, Anthropic, NVIDIA, OpenRouter, GitHub Models, Publik, local Ollama, and OpenAI-compatible endpoints |
+| **Chemistry** | RDKit for checks and drawings, PubChem for compound records, NMRShiftDB2 for ¹³C shifts, Crossref for DOI links |
+| **Accounts and backup** | Google, email and Publik sign-in, with online backup on Neon |
+| **Hosting and downloads** | Render for the web app, Hugging Face for engine and speech files, GitHub for releases |
+
+Some of these are newer than the 0.1.4 installers. Read [how each integration works](docs/INTEGRATIONS.md), including what it sends.
+
 ## Your data
 
-Chats, diagrams, attached images, and preferences stay on your device. Your selected AI provider receives the question and relevant context. Images go to the configured chat model or image reader.
+**Desktop 0.1.4** keeps chats, images and preferences on your device.
 
-API credentials are stored separately in a private local file, or kept only for the session when session-only mode is enabled. Local credential storage is **not an encrypted vault**. Read [data handling](docs/PRIVACY.md) and [backup and recovery](docs/RECOVERY.md).
+**The web app and newer desktop builds** also back up your chats, attached images, profile and API keys to an online service on Neon while you are signed in, so they follow your account. Keys are encrypted before they are stored there. Chats are not end-to-end encrypted.
+
+Your selected AI provider receives the question and relevant context. Images go to the configured chat model or image reader. Looking up a compound or reference sends its name or title to PubChem or Crossref.
+
+On your computer, API keys are stored in a private local file, or kept only for the session when session-only mode is enabled. Local credential storage is **not an encrypted vault**. Read [data handling](docs/PRIVACY.md) and [backup and recovery](docs/RECOVERY.md).
 
 > A valid molecular drawing does not prove a proposed reaction or mechanism is experimentally correct. Check important chemistry and laboratory decisions against reliable sources.
 

@@ -32,10 +32,11 @@ checked sends that text to your selected provider.
 
 ## Accounts and cloud sync
 
-While you are signed in, ChemEZ syncs your profile, your chats and compressed copies
-of attached images to its online database, hosted by Neon, so they are available when
+While you are signed in, ChemEZ syncs your profile, your chats, your saved API keys and
+compressed copies of attached images to its online database, hosted by Neon, so they are available when
 you sign in on another computer. Requests use HTTPS. Chats are not end-to-end encrypted.
-API keys are not synced. Google handles Google sign-in, and Publik handles Publik sign-in.
+API keys are encrypted before they are stored, and the service can decrypt them to restore
+them on your other devices. Session-only keys and Publik keys are not synced. Google handles Google sign-in, and Publik handles Publik sign-in.
 
 With Publik, the app also reports to Publik that ChemEZ was opened and, every 30
 minutes, that it is still open. The report has a random install number, the app version,
@@ -54,9 +55,15 @@ require deleting the key used by other conversations.
 
 ## ChemEZ in the browser
 
-The browser version stores accounts, profiles and chats in the same places as the desktop app. Three things differ:
+The browser version stores accounts, profiles and chats in the same places as the desktop app. These things differ:
 
 - It runs on a server hosted by Render, which keeps a temporary working copy while you use it.
-- Your own AI key is kept encrypted in a cookie in your browser and in the server's memory while you use ChemEZ. It is not written to a database. Signing out removes it.
+- Your own AI key is kept encrypted in a cookie in your browser and in the server's memory while you use ChemEZ. It is also saved, encrypted, in your account's online backup, as on desktop. Signing out removes it from the browser, not from the backup.
 - Flashcards, quizzes and progress stay in that browser, encrypted, and do not appear on your other devices.
 - Your About you answers are also kept there, encrypted, after you sign out, so you are not asked again. Only signing in as you can open them. Deleting your account removes them.
+- Before you sign in, you can ask a few free questions. They are sent to NVIDIA or OpenRouter through ChemEZ's own access. A signed cookie and your network address are used to count them.
+
+## Chemistry and reference lookups
+
+Looking up a compound that ChemEZ does not already have sends its name to PubChem. Opening
+References can send citation titles to Crossref. Your chat and API keys are not sent to either.
