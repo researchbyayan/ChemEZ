@@ -1,4 +1,4 @@
-import {useState,type FormEvent} from 'react';
+import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {Dialog} from './Dialog';
 import {LEVELS,type Level} from './levels';
 import type {UserProfile} from './types';
@@ -81,7 +81,7 @@ export function validateAboutYou(draft:AboutYouDraft,currentYear=new Date().getF
   };
 }
 
-export function AboutYou({initialName='',initialLevel='undergraduate',initialProfile=null,onDone,onBlocked,onOpenLegal,onClose}:{initialName?:string;initialLevel?:Level;initialProfile?:UserProfile|null;onDone:(profile:UserProfile)=>void;onBlocked?:(message:string)=>void;onOpenLegal?:(kind:'terms'|'privacy')=>void;onClose?:()=>void}){
+export function AboutYou({initialName='',initialLevel='undergraduate',initialProfile=null,onDone,onBlocked,onOpenLegal,onClose,onSignOut}:{initialName?:string;initialLevel?:Level;initialProfile?:UserProfile|null;onDone:(profile:UserProfile)=>void;onBlocked?:(message:string)=>void;onOpenLegal?:(kind:'terms'|'privacy')=>void;onClose?:()=>void;onSignOut?:()=>void}){
   const [name,setName]=useState(initialProfile?.name||initialName);
   const [birthYear,setBirthYear]=useState(initialProfile?.birth_year?String(initialProfile.birth_year):'');
   const [country,setCountry]=useState(initialProfile?.country||'');
@@ -92,6 +92,9 @@ export function AboutYou({initialName='',initialLevel='undergraduate',initialPro
   const [error,setError]=useState('');
   const [blocked,setBlocked]=useState(false);
   const [busy,setBusy]=useState(false);
+  // Start in the form, not on the close button.
+  const first=useRef<HTMLInputElement>(null);
+  useEffect(()=>first.current?.focus(),[]);
 
   async function submit(event:FormEvent){
     event.preventDefault();
@@ -126,12 +129,12 @@ export function AboutYou({initialName='',initialLevel='undergraduate',initialPro
     }
   }
 
-  return <Dialog title="About you" onClose={onClose||(()=>{})} dismissible={!!onClose} className="level-dialog about-you-dialog">
+  return <Dialog title="About you" onClose={onClose||(()=>{})} dismissible={!!onClose} onLeave={onSignOut} className="level-dialog about-you-dialog">
     <p className="level-intro">A few quick details so ChemEZ can tailor answers to your study level.</p>
     <form className="about-you-form" onSubmit={event=>void submit(event)} noValidate>
       <label className="about-you-field">
         <span>Name</span>
-        <input type="text" name="name" autoComplete="name" maxLength={120} value={name} onChange={e=>setName(e.target.value)} disabled={busy||blocked} required/>
+        <input ref={first} type="text" name="name" autoComplete="name" maxLength={120} value={name} onChange={e=>setName(e.target.value)} disabled={busy||blocked} required/>
       </label>
       <div className="about-you-row">
         <label className="about-you-field">
@@ -171,6 +174,7 @@ export function AboutYou({initialName='',initialLevel='undergraduate',initialPro
       </label>
       {error&&<p className="about-you-error" role="alert">{error}</p>}
       <div className="about-you-actions">
+        {!onClose&&onSignOut&&<button type="button" className="account-action-btn" onClick={onSignOut} disabled={busy}>Sign out</button>}
         <button type="submit" className="primary-action" disabled={busy||blocked}>{busy?'Saving…':'Continue'}</button>
       </div>
     </form>

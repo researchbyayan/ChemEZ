@@ -87,6 +87,17 @@ test('Publik sign-in opens in a frame above the sign-in window',async({page})=>{
   await expect(page.locator('.publik-frame')).toHaveCount(0);
 });
 
+test('About you can be left with its close button, and Escape does not leave it',async({page})=>{
+  await page.goto('/chemez/');
+  await page.getByLabel('Email address').fill(run+'unsure@example.com');await page.getByLabel('Password').fill('practice-password');
+  await page.getByRole('button',{name:'Log in',exact:true}).click();
+  const form=page.getByRole('dialog',{name:'About you'});await expect(form).toBeVisible();await expect(form.getByLabel('Name')).toBeFocused();
+  await page.keyboard.press('Escape');await expect(form).toBeVisible();await expect(form.getByRole('button',{name:'Sign out'})).toBeVisible();
+  await page.screenshot({path:'test-results/web-about-you.png'});
+  await form.getByRole('button',{name:'Close About you'}).click();
+  await expect(page.getByRole('button',{name:'Sign in with Publik'})).toBeVisible();await expect(form).toHaveCount(0);
+});
+
 test('signing out shows the sign-in window and leaves no chats',async({page})=>{
   await signIn(page,run+'leaver@example.com');
   await connect(page);await ask(page,'What is aspirin?');

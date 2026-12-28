@@ -949,7 +949,7 @@ textarea::selection,input::selection{background:#2f8f5cb3;color:#ffffff}
 .about-you-check-optional{color:#aab8af}
 .about-you-check input{margin-top:2px;accent-color:#65f5a2}
 .about-you-error{margin:0;font-size:13px;color:#ff9494}
-.about-you-actions{display:flex;justify-content:flex-end;margin-top:4px}
+.about-you-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:4px}
 .about-you-actions .primary-action{padding:10px 22px;border-radius:10px;border:0;background:#65f5a2;color:#0b1510;font-weight:600;cursor:pointer}
 .about-you-actions .primary-action:disabled{opacity:.5;cursor:not-allowed}
 .account-dialog{width:min(440px,calc(100vw - 32px))!important;max-height:86vh;overflow:auto}

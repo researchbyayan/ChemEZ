@@ -59,3 +59,4 @@ The browser version stores accounts, profiles and chats in the same places as th
 - It runs on a server hosted by Render, which keeps a temporary working copy while you use it.
 - Your own AI key is kept encrypted in a cookie in your browser and in the server's memory while you use ChemEZ. It is not written to a database. Signing out removes it.
 - Flashcards, quizzes and progress stay in that browser, encrypted, and do not appear on your other devices.
+- Your About you answers are also kept there, encrypted, after you sign out, so you are not asked again. Only signing in as you can open them. Deleting your account removes them.

@@ -426,3 +426,29 @@ def test_the_publik_token_comes_from_the_shipped_file_unless_one_is_set(monkeypa
     assert publik.app_token() == 'pat_pretend'
     monkeypatch.setenv('PUBLIK_APP_TOKEN', '')
     assert publik.app_token() == 'pat_from_file' and publik.ready()
+
+
+def test_about_you_is_asked_once_even_when_the_backup_cannot_hold_it(web, monkeypatch):
+    # The older backup service answers the profile address with a list of chats and refuses to save one.
+    real = sessions_module.Session.backup
+
+    async def older(self, method, path, **options):
+        if path == '/profile':
+            status, answer = (200, []) if method == 'GET' else (400, {})
+            return httpx.Response(status, json=answer, request=httpx.Request(method, 'http://backup/profile'))
+        return await real(self, method, path, **options)
+
+    monkeypatch.setattr(sessions_module.Session, 'backup', older)
+    client = web.browser('a@example.com', profile=False)
+    assert client.get('profile').json() is None
+    assert client.put('profile', json={**PROFILE, 'country': ' '}).json()['ok'] is False
+    assert client.put('profile', json=PROFILE).json() == {'ok': True}
+    web.restart()
+    assert client.get('profile').json()['name'] == PROFILE['name'] and client.get('account').json()['profile_complete']
+    # Signing out and in again as the same person does not ask again; somebody else is still asked.
+    client.post('sign-out').raise_for_status()
+    client.post('sign-in', json={'email': 'a@example.com', 'password': PASSWORD}).raise_for_status()
+    assert client.get('account').json()['profile_complete']
+    client.post('sign-out').raise_for_status()
+    client.post('sign-in', json={'email': 'b@example.com', 'password': PASSWORD}).raise_for_status()
+    assert client.get('profile').json() is None

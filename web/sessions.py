@@ -64,6 +64,19 @@ def web_provider(config, key):
     return Provider(config, key, transport=PublicOnlyTransport())
 
 
+PROFILE_FIELDS = ('name', 'birth_year', 'country', 'school', 'level', 'consent_version', 'consent_at', 'updates_opt_in')
+
+
+def profile_from(value) -> dict | None:
+    """A finished About you, or None. An older backup service answers the profile address with a list of chats."""
+    if not isinstance(value, dict):
+        return None
+    texts = [value.get(name) for name in ('name', 'country', 'consent_version', 'consent_at')]
+    if type(value.get('birth_year')) is not int or value.get('level') not in ('school', 'undergraduate', 'graduate') or not all(isinstance(text, str) and text.strip() for text in texts):
+        return None
+    return {name: value[name] for name in PROFILE_FIELDS if value.get(name) is not None}
+
+
 class Session:
     def __init__(self, identity, http, provider_factory=web_provider):
         self.identity, self.http = dict(identity), http
@@ -89,14 +102,25 @@ class Session:
     async def backup(self, method, path, **options):
         return await self.http.request(method, cloud_history.ENDPOINT.rstrip('/') + path, headers={'Authorization': 'Bearer ' + self.token, 'Cache-Control': 'no-store'}, **options)
 
-    async def open(self, settings):
+    async def save_profile(self) -> bool:
+        """Put About you in the online backup. The browser keeps its own copy, so a refusal here is not the person's problem."""
+        email = self.identity.get('email')
+        try:
+            return (await self.backup('PUT', '/profile', json={**self.profile, **({'email': email} if email else {})})).is_success
+        except httpx.HTTPError:
+            return False
+
+    async def open(self, settings, kept_profile=None):
         await self.renew()
         found = await self.backup('GET', '/profile')
         if found.status_code == 401:
             raise SignedOut
         if found.status_code != 404:
             found.raise_for_status()
-            self.profile = found.json()
+            self.profile = profile_from(found.json())
+        if not self.profile and profile_from(kept_profile):
+            self.profile = profile_from(kept_profile)
+            await self.save_profile()
         self.restore_settings(settings)
         await self.start_backup()
         await self.match_service()
@@ -212,7 +236,7 @@ class Sessions:
     def name(identity):
         return hashlib.sha256(json.dumps([identity['id'], identity['subject']]).encode()).hexdigest()
 
-    async def get(self, identity, settings=None) -> Session:
+    async def get(self, identity, settings=None, profile=None) -> Session:
         name = self.name(identity)
         async with self.locks.setdefault(name, asyncio.Lock()):
             session = self.open_sessions.get(name)
@@ -220,7 +244,7 @@ class Sessions:
                 await self.make_room()
                 session = Session(identity, self.http, self.provider_factory)
                 try:
-                    await session.open(settings)
+                    await session.open(settings, profile)
                 except BaseException:
                     await session.close()
                     self.locks.pop(name, None)

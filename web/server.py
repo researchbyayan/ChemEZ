@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 
 from . import accounts, publik
 from .seal import Seal
-from .sessions import Busy, Sessions, SignedOut
+from .sessions import Busy, Sessions, SignedOut, profile_from
 
 BASE = '/chemez'
 API = BASE + '/api/'
@@ -90,12 +90,15 @@ def create_web_app(public_url: str, files: Path, secret: str, sessions: Sessions
         kept = seal.open('ai:' + identity['subject'], request.cookies.get('chemez_ai'))
         return kept if isinstance(kept, dict) else None
 
+    def profile_of(request, identity):
+        return seal.open('profile:' + identity['subject'], request.cookies.get('chemez_profile'))
+
     async def session_of(request):
         identity = identity_of(request)
         if not identity:
             raise HTTPException(401, 'Sign in to continue.')
         try:
-            return await sessions.get(identity, ai_of(request, identity))
+            return await sessions.get(identity, ai_of(request, identity), profile_of(request, identity))
         except SignedOut:
             raise HTTPException(401, 'Your session expired. Sign in again.') from None
         except Busy:
@@ -128,6 +131,9 @@ def create_web_app(public_url: str, files: Path, secret: str, sessions: Sessions
         kept = session.kept_settings()
         if kept != (ai_of(request, session.identity) or {'chat': None, 'vision': None, 'keys': {}}):
             keep(response, 'chemez_ai', sealed_ai(session.subject, kept))
+        # Kept after signing out too, so the same person is not asked twice. Only their own sign-in can open it.
+        if session.profile and session.profile != profile_of(request, session.identity):
+            keep(response, 'chemez_profile', seal.close('profile:' + session.subject, session.profile))
 
     def account_key(subject):
         return hashlib.sha256(('folders:' + subject).encode()).hexdigest()[:24]
@@ -383,19 +389,16 @@ def create_web_app(public_url: str, files: Path, secret: str, sessions: Sessions
             # Someone new: keep nothing of the sign-in either.
             await sessions.drop(session.identity)
             response = JSONResponse({**refusal, 'signed_out': True})
-            forget(response, 'chemez_session', 'chemez_ai')
+            forget(response, 'chemez_session', 'chemez_ai', 'chemez_profile')
             return response
-        profile = {name: value[name] for name in ('name', 'birth_year', 'country', 'school', 'level', 'consent_version', 'consent_at', 'updates_opt_in') if value.get(name) is not None}
-        # The backup service checks the rest.
-        try:
-            saved = await session.backup('PUT', '/profile', json={**profile, **({'email': session.identity['email']} if session.identity.get('email') else {})})
-            if saved.status_code == 400:
-                return {'ok': False, 'message': 'Fill in every required field, then try again.'}
-            saved.raise_for_status()
-        except httpx.HTTPError:
-            return {'ok': False, 'message': 'Your profile could not be saved. Try again in a minute.'}
+        profile = profile_from(value)
+        if not profile or len(profile['name']) > 120 or len(profile['country']) > 60 or len(profile['consent_version']) > 40 or len(profile['consent_at']) > 40 or len(str(profile.get('school', ''))) > 160:
+            return {'ok': False, 'message': 'Fill in every required field, then try again.'}
         session.profile = profile
-        return {'ok': True}
+        await session.save_profile()
+        response = JSONResponse({'ok': True})
+        update_cookies(request, response, session)
+        return response
 
     @app.post(API + 'delete-chats')
     async def delete_chats(request: Request):
@@ -428,7 +431,7 @@ def create_web_app(public_url: str, files: Path, secret: str, sessions: Sessions
             return {'ok': False, 'message': 'Your account was not completely deleted. Try again.'}
         await sessions.drop(session.identity)
         response = JSONResponse({'ok': True})
-        forget(response, 'chemez_session', 'chemez_ai')
+        forget(response, 'chemez_session', 'chemez_ai', 'chemez_profile')
         return response
 
     @app.get(API + 'openrouter')

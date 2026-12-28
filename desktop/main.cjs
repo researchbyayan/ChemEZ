@@ -504,6 +504,17 @@ async function pushProfileToCloud(profile){
     });
   }catch{/* offline or function not redeployed yet; local profile remains saved */}
 }
+// A profile saved while offline, or before the backup could hold one, is sent once it is missing there.
+const sharedProfiles=new Set();
+async function shareSavedProfile(){
+  const subject=accountSubject,profile=readProfile(),tok=activeCloudToken();
+  if(!subject||!profile||!tok||sharedProfiles.has(subject))return;
+  sharedProfiles.add(subject);
+  try{
+    const res=await fetch(CLOUD_HISTORY_ENDPOINT+'/profile',{headers:{'Authorization':'Bearer '+tok,'Cache-Control':'no-store'},signal:AbortSignal.timeout(8000)});
+    if(res.status===404&&accountSubject===subject)await pushProfileToCloud(profile);
+  }catch{sharedProfiles.delete(subject);}
+}
 async function pullProfileFromCloud(){
   const subject=accountSubject;
   if(!subject)return null;
@@ -526,6 +537,7 @@ async function pullProfileFromCloud(){
 }
 ipcMain.handle('chemez:profile-get', async (event) => {
   trusted(event);
+  void shareSavedProfile();
   return readProfile() || await pullProfileFromCloud();
 });
 ipcMain.handle('chemez:profile-save', async (event, raw) => {
