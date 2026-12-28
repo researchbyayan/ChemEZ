@@ -158,10 +158,6 @@ test('drafts survive navigation and images have accessible zoom previews',async(
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button',{name:'New conversation',exact:true}).click();
   await expect(input).toHaveValue('New chat draft');
-  await page.getByRole('button',{name:'Keyboard shortcuts',exact:true}).click();
-  await expect(page.getByRole('dialog',{name:'Keyboard shortcuts'})).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 test('generation leaves the next draft editable and failed sends keep the question',async({page})=>{
   await mockDesktop(page);await page.goto('/');

@@ -745,7 +745,7 @@ main .composer-area.composer-floating.composer-reply{--composer-surface:linear-g
 :root .app-shell .topbar .export-chat,:root .app-shell .topbar .mobile-search{margin-left:0}
 :root .app-shell .topbar .window-controls,:root .app-shell .topbar .export-chat~.window-controls,:root .app-shell .topbar .mobile-search~.window-controls{margin-left:8px}
 
-/* Collapsed sidebar keeps Settings, as an icon like Archived chats and Keyboard shortcuts. */
+/* Collapsed sidebar keeps Settings, as an icon like Archived chats. */
 :root .app-shell.sidebar-collapsed .appearance-trigger{display:flex!important;justify-content:center!important;padding:8px 0!important}
 .sidebar-collapsed .appearance-trigger span{display:none}
 
@@ -758,7 +758,7 @@ main .composer-area.composer-floating.composer-reply{--composer-surface:linear-g
    Docked mode and the new-conversation page keep the slim search-bar look. */
 main:not(:has(.welcome)) .composer-area.composer-floating.composer-compact{opacity:1}
 main:not(:has(.welcome)) .composer-area.composer-floating.composer-compact .composer{opacity:0;pointer-events:none;box-shadow:none!important}
-/* Collapsed: Archived chats, Keyboard shortcuts and Settings sit at the bottom, as when expanded. */
+/* Collapsed: Archived chats and Settings sit at the bottom, as when expanded. */
 .sidebar-collapsed .history+.navigation-action{margin-top:auto!important}
 
 
