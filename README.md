@@ -44,21 +44,21 @@ ChemEZ is part of [LabEZ](https://labezhq.github.io/), with its biology sibling 
 
 ## Download
 
-> **ChemEZ 0.1.4 is out** as an unsigned build. It includes the bundled chemistry runtime and has passed the native packaged smoke suite. [Read the release notes](https://github.com/researchbyayan/ChemEZ/releases/tag/0.1.4).
+> **ChemEZ 0.2.0 is out** as an unsigned build. It passed the automated tests on Mac (Apple Silicon and Intel) and Windows. [Read the release notes](https://github.com/researchbyayan/ChemEZ/releases/tag/0.2.0).
 
 | Platform | Installer | Requirement | Direct download |
 | :--- | :--- | :--- | :--- |
-| **Mac, Apple Silicon** | Native arm64 DMG | macOS 14+ | [Download DMG](https://github.com/researchbyayan/ChemEZ/releases/download/0.1.4/ChemEZ-0.1.4-mac-arm64.dmg) |
-| **Mac, Intel** | Native x64 DMG | macOS 14+ | [Download DMG](https://github.com/researchbyayan/ChemEZ/releases/download/0.1.4/ChemEZ-0.1.4-mac-x64.dmg) |
-| **Windows** | x64 setup EXE | Windows 10 or 11 | [Download setup](https://github.com/researchbyayan/ChemEZ/releases/download/0.1.4/ChemEZ-0.1.4-win-x64.exe) |
+| **Mac, Apple Silicon** | Native arm64 DMG | macOS 14+ | [Download DMG](https://github.com/researchbyayan/ChemEZ/releases/download/0.2.0/ChemEZ-0.2.0-mac-arm64.dmg) |
+| **Mac, Intel** | Native x64 DMG | macOS 14+ | [Download DMG](https://github.com/researchbyayan/ChemEZ/releases/download/0.2.0/ChemEZ-0.2.0-mac-x64.dmg) |
+| **Windows** | x64 setup EXE | Windows 10 or 11 | [Download setup](https://github.com/researchbyayan/ChemEZ/releases/download/0.2.0/ChemEZ-0.2.0-win-x64.exe) |
 
-Every installer is under 250 MB and includes RDKit and the chemistry runtime. Packaged users do not need to install Python, Node.js, LaTeX, or a local language model. Verify downloads with the [SHA256 checksums](https://github.com/researchbyayan/ChemEZ/releases/download/0.1.4/SHA256SUMS.txt). [Follow release progress](docs/RELEASE_PROGRESS.md).
+The chemistry engine, with RDKit, downloads once when you first open ChemEZ. You do not need to install Python, Node.js, LaTeX, or a local language model. Verify downloads with the [SHA256 checksums](https://github.com/researchbyayan/ChemEZ/releases/download/0.2.0/SHA256SUMS.txt). [Follow release progress](docs/RELEASE_PROGRESS.md).
 
-ChemEZ is unsigned, so macOS and Windows may show an initial security warning. Follow the one-time opening steps in the [release notes](https://github.com/researchbyayan/ChemEZ/releases/tag/0.1.4).
+ChemEZ is unsigned, so macOS and Windows may show an initial security warning. Follow the one-time opening steps in the [release notes](https://github.com/researchbyayan/ChemEZ/releases/tag/0.2.0).
 
-**Updates:** ChemEZ checks GitHub for a new release and offers it at most once a week. On Windows it downloads in the background and installs when you restart. On Mac it downloads the new DMG and opens it for you to drag into Applications (installing in place needs an Apple-signed app). If you have the 0.1.2 beta, install 0.1.4 by hand once; it can't update itself. 0.1.3 offers 0.1.4 in the app.
+**Updates:** ChemEZ checks GitHub for a new release and offers it at most once a week. On Windows it downloads in the background and installs when you restart. On Mac it downloads the new DMG and opens it for you to drag into Applications (installing in place needs an Apple-signed app). 0.1.3 and 0.1.4 offer 0.2.0 in the app. If you have the 0.1.2 beta, install 0.2.0 by hand once; it can't update itself. The first account you sign in to gets the chats and API keys already saved on that computer.
 
-> **New in 0.1.4:** spectra graphs, 24 labelled mechanism families with fishhook arrows, typeset formulas, offline calculations, DOI-resolved references, chats that name themselves, and a refreshed chat window with a floating message box.
+> **New in 0.2.0:** accounts, flashcards, quizzes and step-by-step guidance, offline dictation, a browser version made for phones too, and fixes to drawings and formulas.
 
 ## See it in action
 
@@ -131,13 +131,11 @@ Type `/` while writing a question, then **click** a command in the menu to activ
 | **Accounts and backup** | Google, email and Publik sign-in, with online backup on Neon |
 | **Hosting and downloads** | Render for the web app, Hugging Face for engine and speech files, GitHub for releases |
 
-Some of these are newer than the 0.1.4 installers. Read [how each integration works](docs/INTEGRATIONS.md), including what it sends.
+Read [how each integration works](docs/INTEGRATIONS.md), including what it sends.
 
 ## Your data
 
-**Desktop 0.1.4** keeps chats, images and preferences on your device.
-
-**The web app and newer desktop builds** also back up your chats, attached images, profile and API keys to an online service on Neon while you are signed in, so they follow your account. Keys are encrypted before they are stored there. Chats are not end-to-end encrypted.
+ChemEZ keeps chats, images and preferences on your device. It also backs up your chats, attached images, profile and API keys to an online service on Neon while you are signed in, so they follow your account. Keys are encrypted before they are stored there. Chats are not end-to-end encrypted.
 
 Your selected AI provider receives the question and relevant context. Images go to the configured chat model or image reader. Looking up a compound or reference sends its name or title to PubChem or Crossref.
 

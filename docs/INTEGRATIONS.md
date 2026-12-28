@@ -1,8 +1,8 @@
 # Integrations
 
-What ChemEZ connects to, how each connection works, and what it sends. This describes the
-current source and the web app. The 0.1.4 installers came before accounts, online backup,
-Publik, dictation and the web version.
+What ChemEZ connects to, how each connection works, and what it sends. This describes
+the web app and the desktop app from version 0.2.0. Version 0.1.4 came before accounts, online
+backup, Publik, dictation and the web version.
 
 ```mermaid
 flowchart LR
