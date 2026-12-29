@@ -1141,6 +1141,10 @@ main:has(.welcome) .composer-area:has(.slash-menu){z-index:20}
 :root .app-shell .desktop-promo-close:hover{ background:#ffffff12!important; color:#eef5f0!important; }
 @media(max-width:720px){ .desktop-promo{ display:none; } }
 @media(prefers-reduced-motion:reduce){ .desktop-promo{ animation:none; } }
+/* Report a Bug: last in the top bar */
+.bug-button{ display:inline-flex; flex:none; -webkit-app-region:no-drag; }
+:root .app-shell .topbar .bug-button{ order:3; }
+
 .about-technical dl{ grid-template-columns:86px 1fr; }
 .about-diagnostics-note{ margin:8px 0 10px!important; font-size:11px!important; color:#86998d!important; }
 

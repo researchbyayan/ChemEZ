@@ -78,7 +78,7 @@ function attachWindowState(win, file, screen) {
   };
 }
 
-function createAppTray({ Tray, Menu, nativeImage, root, onShow, onNewChat, onQuickAsk, onQuit }) {
+function createAppTray({ Tray, Menu, nativeImage, root, onShow, onNewChat, onQuickAsk, onReport, onQuit }) {
   try {
     const candidates = [
       path.join(root, 'build', 'icon.png'),
@@ -101,6 +101,7 @@ function createAppTray({ Tray, Menu, nativeImage, root, onShow, onNewChat, onQui
       { label: 'Show ChemEZ', click: onShow },
       { label: 'New conversation', click: onNewChat },
       { label: 'Quick Ask (⌘⇧Space)', click: onQuickAsk },
+      ...(onReport ? [{ label: 'Report a Bug', click: onReport }] : []),
       { type: 'separator' },
       { label: 'Quit ChemEZ', click: onQuit },
     ]));

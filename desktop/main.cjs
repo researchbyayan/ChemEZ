@@ -9,6 +9,7 @@ const readline = require('node:readline');
 const { resolveRoute, requestBody, signedOutStudy } = require('./protocol.cjs');
 const { watchBackdrop } = require('./backdrop.cjs');
 const publik = require('./publik.cjs');
+const { setupReport, openReport } = require('./electron-report.cjs');
 const {timer,timingReceiver}=require('./performance.cjs');
 let window, child, baseURL, activeRequest, backendReady, stopping = false;
 let recentRestarts = [];
@@ -850,6 +851,13 @@ async function restoreSession(){
     scheduleRefresh();
   }catch{sessionExpired=true;}
 }
+// Report a Bug: the page's button, the Help and Dock menus on Mac, and the taskbar and tray menus on Windows.
+if (process.platform === 'win32') app.setAppUserModelId('org.chemez.desktop');
+setupReport({
+  slug: publik.APP_SLUG, app: 'ChemEZ', url: `${new URL(publik.DEFAULT_BASE_URL).origin}/api/report`,
+  // Only someone signed in with Publik has their key sent along, so Publik can answer them.
+  key: () => readAccount()?.method === 'publik' ? publik.readCredential()?.key : null,
+});
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance',() => {if(window){window.restore();window.focus();}});
@@ -886,6 +894,7 @@ else {
       onShow: () => focusApp('show'),
       onNewChat: () => focusApp('new-chat'),
       onQuickAsk: () => focusApp('quick-ask'),
+      onReport: openReport,
       onQuit: () => app.quit(),
     });
     try { globalShortcut.register('CommandOrControl+Shift+Space', () => focusApp('quick-ask')); } catch {}
