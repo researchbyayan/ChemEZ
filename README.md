@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/icon.png" alt="ChemEZ" width="120">
+<img src="docs/images/listing-hero.png" alt="ChemEZ explaining an SN2 reaction with curved arrows, one step at a time" width="100%">
 
 <h1>ChemEZ</h1>
 
