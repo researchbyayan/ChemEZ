@@ -1,14 +1,55 @@
 """All displayed chemical geometry is generated locally, never supplied as model HTML."""
+from collections import Counter
+from functools import lru_cache
 import re
 import sys
 from pathlib import Path
 from uuid import uuid4
 from xml.etree import ElementTree as ET
-from rdkit import Chem
-from rdkit.Chem import rdDepictor, rdMolDescriptors, rdPartialCharges
-from rdkit.Chem.Draw import rdMolDraw2D
 from .models import Molecule, Arrow
 from .common_names import common_smiles, formula_smiles
+
+
+class _LazyModule:
+    def __init__(self, name, loader, ns):
+        self._name, self._loader, self._ns = name, loader, ns
+
+    def __getattr__(self, attr):
+        mod = self._loader()
+        self._ns[self._name] = mod
+        return getattr(mod, attr)
+
+
+def _load_chem():
+    from rdkit import Chem
+    return Chem
+
+
+def _load_depictor():
+    from rdkit.Chem import rdDepictor
+    return rdDepictor
+
+
+def _load_descriptors():
+    from rdkit.Chem import rdMolDescriptors
+    return rdMolDescriptors
+
+
+def _load_partial_charges():
+    from rdkit.Chem import rdPartialCharges
+    return rdPartialCharges
+
+
+def _load_draw2d():
+    from rdkit.Chem.Draw import rdMolDraw2D
+    return rdMolDraw2D
+
+
+Chem = _LazyModule('Chem', _load_chem, globals())
+rdDepictor = _LazyModule('rdDepictor', _load_depictor, globals())
+rdMolDescriptors = _LazyModule('rdMolDescriptors', _load_descriptors, globals())
+rdPartialCharges = _LazyModule('rdPartialCharges', _load_partial_charges, globals())
+rdMolDraw2D = _LazyModule('rdMolDraw2D', _load_draw2d, globals())
 
 SVG = 'http://www.w3.org/2000/svg'
 
@@ -30,16 +71,22 @@ def same_compound(a, b):
 ET.register_namespace('', SVG)
 
 # Exact structure matches only; formulas cannot determine connectivity or names.
-_NAMES = {Chem.MolToSmiles(Chem.MolFromSmiles(smiles),isomericSmiles=True):name for smiles,name in [
+_NAME_SEEDS = [
     ('c1ccccc1','benzene'),('Oc1ccccc1','phenol'),('O=S(=O)(O)c1ccccc1','benzenesulfonic acid'),
     ('[Na+].O=S(=O)([O-])c1ccccc1','sodium benzenesulfonate'),('[Na+].[O-]c1ccccc1','sodium phenolate'),
     ('CCO','ethanol'),('CC=O','ethanal'),('CC(=O)O','ethanoic acid'),('CCOC(C)=O','ethyl ethanoate'),
     ('ClCl','molecular chlorine'),('O','water'),('O=C=O','carbon dioxide'),('N','ammonia'),('C','methane'),('[Na+].[OH-]','sodium hydroxide')
-]}
+]
+
+
+@lru_cache(maxsize=1)
+def _names():
+    return {Chem.MolToSmiles(Chem.MolFromSmiles(smiles),isomericSmiles=True):name for smiles,name in _NAME_SEEDS}
+
 
 def structure_name(smiles, proposed=''):
     mol=Chem.MolFromSmiles(smiles)
-    known=_NAMES.get(Chem.MolToSmiles(mol,isomericSmiles=True)) if mol else None
+    known=_names().get(Chem.MolToSmiles(mol,isomericSmiles=True)) if mol else None
     return (known,'local') if known else (proposed.strip(),'model' if proposed.strip() else 'unavailable')
 
 def enrich_names(block):
@@ -101,14 +148,22 @@ def normalize_formula(value):
         counts[symbol] = counts.get(symbol, 0) + int(count or 1)
     return sorted(counts.items()), charge
 
+def _encode_smiles(smiles):
+    max_length = max(150, len(smiles))
+    padded = smiles.ljust(max_length)
+    alphabet = {char: index for index, char in enumerate(dict.fromkeys((' ', *padded)))}
+    return {
+        'available': True,
+        'shape': [max_length, len(alphabet)],
+        'alphabet': alphabet,
+        'one_hot_indices': [alphabet[char] for char in padded],
+    }
+
+
 def encode(smiles):
+    """Pure-Python SMILES character-index encoding (avoids seq_encode/tqdm/numpy overhead)."""
     try:
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'vendor')) if str(Path(__file__).resolve().parents[1] / 'vendor') not in sys.path else None
-        from seq_encode.smiles import smiles_coder
-        coder = smiles_coder()
-        coder.fit([smiles], max_length=max(150, len(smiles)))
-        matrix = coder.transform([smiles])[0]
-        return {'available': True, 'shape': list(matrix.shape), 'alphabet': coder.char_to_int, 'one_hot_indices': matrix.argmax(axis=1).tolist()}
+        return _encode_smiles(smiles)
     except Exception:
         return {'available': False, 'warning': 'Sequence encoding is unavailable; the validated drawing is still usable.'}
 
@@ -467,9 +522,12 @@ def display_name(name):
     """Capitalise after locants and italic prefixes, as the app does: tert-Butanol, 2-Acetyloxybenzoic acid."""
     return re.sub(r"^((?:[\d\s,'′]+-|\([^)]*\)-|[A-Z\d,'′]+-|(?:n|sec|tert|cis|trans|o|m|p|endo|exo)-)*)([a-z])", lambda m: m.group(1)+m.group(2).upper(), name or '')
 
-def reaction_result(block):
-    left = [molecule_result(spec) for spec in block.reactants]
-    right = [molecule_result(spec) for spec in block.products]
+def reaction_result(block, precomputed=None):
+    if precomputed is not None:
+        left, right = precomputed
+    else:
+        left = [molecule_result(spec) for spec in block.reactants]
+        right = [molecule_result(spec) for spec in block.products]
     carbons=lambda items:sum(sum(a.GetAtomicNum()==6 for a in Chem.MolFromSmiles(item['smiles']).GetAtoms()) for item in items)
     carbon_free=r'(?:H2SO4|HCl|HBr|NaOH|KOH|H2O|FeCl3|FeBr3|acid(?: catalyst)?|base|heat|dilute base|strong base)'
     agents=[part.strip() for part in re.split(r',|;|\bthen\b',block.reagents,flags=re.I) if part.strip()]
@@ -666,12 +724,15 @@ def resonance_result(block):
             hybrid = {'svg': draw(place(skeleton.GetMol()), [], keep_coords=True, circles=rings), 'label': 'Resonance hybrid'}
     return {'contributors': contributors, 'hybrid': hybrid,**({'caption':'Benzene resonance contributors','flow_summary':'Three π-electron pairs shift together (2 e⁻ per arrow); the σ-bond framework stays intact.'} if neutral_benzene else {})}
 
-BOND_SYMBOL = {Chem.BondType.SINGLE: '', Chem.BondType.DOUBLE: '=', Chem.BondType.TRIPLE: '#'}
+@lru_cache(maxsize=1)
+def _bond_symbol():
+    return {Chem.BondType.SINGLE: '', Chem.BondType.DOUBLE: '=', Chem.BondType.TRIPLE: '#'}
 
 
 def ordered_smiles(mol):
     """Kekulé SMILES whose atom order depends only on connectivity, so every resonance form
     of one molecule is written with the same atoms in the same order."""
+    bond_symbol = _bond_symbol()
     neighbours = {a.GetIdx(): sorted(n.GetIdx() for n in a.GetNeighbors()) for a in mol.GetAtoms()}
     seen, parent, closures, starts = set(), {}, [], []
     def visit(i):
@@ -701,10 +762,10 @@ def ordered_smiles(mol):
                 text += str(number + 1) if number < 9 else f'%{number + 1}'
             for number in opened.get(i, []):
                 a, b = closures[number]
-                text += BOND_SYMBOL[mol.GetBondBetweenAtoms(a, b).GetBondType()] + (str(number + 1) if number < 9 else f'%{number + 1}')
+                text += bond_symbol[mol.GetBondBetweenAtoms(a, b).GetBondType()] + (str(number + 1) if number < 9 else f'%{number + 1}')
             children = [n for n in neighbours[i] if parent.get(n) == i]
             for position, child in enumerate(children):
-                part = BOND_SYMBOL[mol.GetBondBetweenAtoms(i, child).GetBondType()] + walk(child)
+                part = bond_symbol[mol.GetBondBetweenAtoms(i, child).GetBondType()] + walk(child)
                 text += part if position == len(children) - 1 else '(' + part + ')'
             return text
         return '.'.join(walk(start) for start in starts)
@@ -876,11 +937,17 @@ def _friendly(problem):
                 'Add the arrow that breaks its bond to the leaving group (bond → leaving atom), or correct the arrows.')
     return text
 
+def _kekulized_copy(mol):
+    copy = Chem.Mol(mol)
+    if any(a.GetIsAromatic() for a in copy.GetAtoms()):
+        Chem.Kekulize(copy, clearAromaticFlags=True)
+    return copy
+
+
 def verify_or_complete(mol, following, arrows):
     """Verify the model's mechanism arrows; if they fail, find the smallest valid set (up to three
     arrows, keeping as many of the model's as possible) with the same electron-pair checker. Returns
     (arrows, bond changes, derived?). Raises a plain-language ValueError if nothing fits."""
-    from itertools import combinations
     from .electron_flow import verify_pair_step
     try:
         if arrows:
@@ -890,35 +957,288 @@ def verify_or_complete(mol, following, arrows):
         first_problem = problem
     if mol.GetNumHeavyAtoms() > 16:
         raise ValueError(_friendly(first_problem))
-    bonds = [(b.GetBeginAtomIdx(), b.GetEndAtomIdx()) for b in mol.GetBonds()
-             if b.GetBeginAtom().GetAtomicNum() > 1 and b.GetEndAtom().GetAtomicNum() > 1]
-    donors = [a.GetIdx() for a in mol.GetAtoms() if a.GetAtomicNum() > 1 and (a.GetFormalCharge() < 0 or a.GetSymbol() in ('N', 'O', 'S', 'P', 'F', 'Cl', 'Br', 'I'))]
-    heavy = [a.GetIdx() for a in mol.GetAtoms() if a.GetAtomicNum() > 1]
-    candidates = []
-    for a, b in bonds:
-        candidates += [Arrow(tail=[a, b], head=[b]), Arrow(tail=[a, b], head=[a])]
+    try:
+        src = _kekulized_copy(mol)
+        dst = _kekulized_copy(following)
+    except (ValueError, RuntimeError):
+        raise ValueError(_friendly(first_problem))
+
+    src_heavy = [a.GetIdx() for a in src.GetAtoms() if a.GetAtomicNum() > 1]
+    dst_heavy = [a.GetIdx() for a in dst.GetAtoms() if a.GetAtomicNum() > 1]
+    if len(src_heavy) != len(dst_heavy):
+        raise ValueError(_friendly(first_problem))
+
+    # Candidate arrows touch only heavy atoms and never move hydrogens, so heavy-atom (Z, H)
+    # inventory, total formal charge, and total radical count must match before searching.
+    if (
+        Counter((src.GetAtomWithIdx(i).GetAtomicNum(), src.GetAtomWithIdx(i).GetTotalNumHs()) for i in src_heavy)
+        != Counter((dst.GetAtomWithIdx(i).GetAtomicNum(), dst.GetAtomWithIdx(i).GetTotalNumHs()) for i in dst_heavy)
+        or sum(a.GetFormalCharge() for a in src.GetAtoms()) != sum(a.GetFormalCharge() for a in dst.GetAtoms())
+        or sum(a.GetNumRadicalElectrons() for a in src.GetAtoms()) != sum(a.GetNumRadicalElectrons() for a in dst.GetAtoms())
+    ):
+        raise ValueError(_friendly(first_problem))
+
+    orig_bonds = {}
+    src_bond_sum = {i: 0 for i in src_heavy}
+    for b in src.GetBonds():
+        u, v = b.GetBeginAtomIdx(), b.GetEndAtomIdx()
+        if src.GetAtomWithIdx(u).GetAtomicNum() > 1 and src.GetAtomWithIdx(v).GetAtomicNum() > 1:
+            order = int(b.GetBondTypeAsDouble())
+            pair = (u, v) if u < v else (v, u)
+            orig_bonds[pair] = order
+            src_bond_sum[u] += order
+            src_bond_sum[v] += order
+
+    dst_bonds = {}
+    dst_bond_sum = {i: 0 for i in dst_heavy}
+    for b in dst.GetBonds():
+        u, v = b.GetBeginAtomIdx(), b.GetEndAtomIdx()
+        if dst.GetAtomWithIdx(u).GetAtomicNum() > 1 and dst.GetAtomWithIdx(v).GetAtomicNum() > 1:
+            order = int(b.GetBondTypeAsDouble())
+            pair = (u, v) if u < v else (v, u)
+            dst_bonds[pair] = order
+            dst_bond_sum[u] += order
+            dst_bond_sum[v] += order
+
+    delta_b = sum(dst_bonds.values()) - sum(orig_bonds.values())
+    if abs(delta_b) > 3:
+        raise ValueError(_friendly(first_problem))
+
+    z_src = {i: src.GetAtomWithIdx(i).GetAtomicNum() for i in src_heavy}
+    h_src = {i: src.GetAtomWithIdx(i).GetTotalNumHs() for i in src_heavy}
+    q_src = {i: src.GetAtomWithIdx(i).GetFormalCharge() for i in src_heavy}
+    table = Chem.GetPeriodicTable()
+    lone_src = {
+        i: table.GetNOuterElecs(z_src[i]) - src.GetAtomWithIdx(i).GetTotalValence() - q_src[i]
+        for i in src_heavy
+    }
+
+    c_src = Counter((z_src[i], h_src[i], q_src[i], src_bond_sum[i]) for i in src_heavy)
+    c_dst = Counter(
+        (
+            dst.GetAtomWithIdx(i).GetAtomicNum(),
+            dst.GetAtomWithIdx(i).GetTotalNumHs(),
+            dst.GetAtomWithIdx(i).GetFormalCharge(),
+            dst_bond_sum[i],
+        )
+        for i in dst_heavy
+    )
+
+    # Bond-type multiset is invariant whenever neither panel has aromatic rings (in heteroatom
+    # aromatic rings like pyridazine, Kekule forms can permute heteroatom double bonds).
+    has_aromatic = any(a.GetIsAromatic() for a in mol.GetAtoms()) or any(a.GetIsAromatic() for a in following.GetAtoms())
+    btype_src = None
+    btype_dst = None
+    if not has_aromatic:
+        btype_src = Counter(
+            (min(z_src[u], z_src[v]), max(z_src[u], z_src[v]), order)
+            for (u, v), order in orig_bonds.items()
+        )
+        z_dst = {i: dst.GetAtomWithIdx(i).GetAtomicNum() for i in dst_heavy}
+        btype_dst = Counter(
+            (min(z_dst[u], z_dst[v]), max(z_dst[u], z_dst[v]), order)
+            for (u, v), order in dst_bonds.items()
+        )
+
+    # Build the exact candidate space of break (bond -> atom) and form (donor -> bond) arrows.
+    break_cands = []  # (pair, other_atom, head_atom, Arrow)
+    for b in src.GetBonds():
+        a, c = b.GetBeginAtomIdx(), b.GetEndAtomIdx()
+        if src.GetAtomWithIdx(a).GetAtomicNum() > 1 and src.GetAtomWithIdx(c).GetAtomicNum() > 1:
+            pair = (a, c) if a < c else (c, a)
+            break_cands.append((pair, a, c, Arrow(tail=[a, c], head=[c])))
+            break_cands.append((pair, c, a, Arrow(tail=[a, c], head=[a])))
+
+    donors = [
+        i for i in src_heavy
+        if q_src[i] < 0 or src.GetAtomWithIdx(i).GetSymbol() in ('N', 'O', 'S', 'P', 'F', 'Cl', 'Br', 'I')
+    ]
+    form_cands = []  # (pair, donor, target, Arrow)
     for d in donors:
-        candidates += [Arrow(tail=[d], head=[d, t]) for t in heavy if t != d and mol.GetBondBetweenAtoms(d, t) is None]
-        candidates += [Arrow(tail=[d], head=[d, t]) for t in heavy if t != d and mol.GetBondBetweenAtoms(d, t) is not None]
-    def attempt(chosen):
-        try:
-            return verify_pair_step(mol, following, chosen)
-        except ValueError:
-            return None
-    # Smallest valid set, preferring the one that keeps the most of the model's own arrows:
-    # right-but-incomplete arrows are kept, wrong ones replaced, never kept and "balanced".
+        for t in src_heavy:
+            if t != d and src.GetBondBetweenAtoms(d, t) is None:
+                pair = (d, t) if d < t else (t, d)
+                form_cands.append((pair, d, t, Arrow(tail=[d], head=[d, t])))
+        for t in src_heavy:
+            if t != d and src.GetBondBetweenAtoms(d, t) is not None:
+                pair = (d, t) if d < t else (t, d)
+                if orig_bonds.get(pair, 0) < 3:
+                    form_cands.append((pair, d, t, Arrow(tail=[d], head=[d, t])))
+
+    break_by_atom = {i: [] for i in src_heavy}
+    for idx, (_pair, other, head, _arr) in enumerate(break_cands):
+        break_by_atom[other].append(idx)
+        break_by_atom[head].append(idx)
+    form_by_atom = {i: [] for i in src_heavy}
+    for idx, (_pair, donor, target, _arr) in enumerate(form_cands):
+        form_by_atom[donor].append(idx)
+        form_by_atom[target].append(idx)
+
     def key(a):
         # Atom -> atom is shorthand for a lone pair forming that bond: same arrow as atom -> bond.
         if len(a.tail) == 1 and len(a.head) == 1 and a.tail != a.head:
             return (tuple(a.tail), tuple(sorted(a.tail + a.head)))
         return (tuple(a.tail), tuple(sorted(a.head)) if len(a.head) == 2 else tuple(a.head))
+
     given = {key(a): a for a in arrows}
+
+    def attempt(chosen):
+        try:
+            return verify_pair_step(mol, following, chosen)
+        except ValueError:
+            return None
+
     for size in (1, 2, 3):
+        if (size + delta_b) % 2 != 0:
+            continue
+        n_form = (size + delta_b) // 2
+        n_break = (size - delta_b) // 2
+        if n_form < 0 or n_break < 0:
+            continue
+        if sum((c_src - c_dst).values()) > 2 * size:
+            continue
+
+        # Mutable pure-Python state updated incrementally during exact bounded search.
+        cur_q = dict(q_src)
+        cur_bsum = dict(src_bond_sum)
+        cur_lone = dict(lone_src)
+        cur_bonds = dict(orig_bonds)
+        cur_counts = dict(c_src)
+        cur_btypes = dict(btype_src) if btype_src is not None else None
+        atom_state = {i: (z_src[i], h_src[i], q_src[i], src_bond_sum[i]) for i in src_heavy}
+        atoms_in_state: dict[tuple, set[int]] = {}
+        for i, st in atom_state.items():
+            atoms_in_state.setdefault(st, set()).add(i)
+
+        deficit = {st: cnt - c_dst.get(st, 0) for st, cnt in cur_counts.items() if cnt > c_dst.get(st, 0)}
+        need = sum(deficit.values())
         found = []
-        for chosen in combinations(candidates, size):
-            changes = attempt(list(chosen))
-            if changes is not None:
-                found.append((sum(key(a) in given for a in chosen), list(chosen), changes))
+        visited = set()
+        used_b: list[int] = []
+        used_f: list[int] = []
+        used_b_set: set[int] = set()
+        used_f_set: set[int] = set()
+
+        def update_atom(i, dq, dbsum, dlone):
+            nonlocal need
+            old_st = atom_state[i]
+            old_cnt = cur_counts[old_st]
+            dst_old = c_dst.get(old_st, 0)
+            if old_cnt > dst_old:
+                need -= 1
+                if old_cnt - 1 > dst_old:
+                    deficit[old_st] = old_cnt - 1 - dst_old
+                else:
+                    deficit.pop(old_st, None)
+            if old_cnt == 1:
+                del cur_counts[old_st]
+            else:
+                cur_counts[old_st] = old_cnt - 1
+            atoms_in_state[old_st].remove(i)
+
+            cur_q[i] += dq
+            cur_bsum[i] += dbsum
+            cur_lone[i] += dlone
+            new_st = (z_src[i], h_src[i], cur_q[i], cur_bsum[i])
+            atom_state[i] = new_st
+            new_cnt = cur_counts.get(new_st, 0) + 1
+            cur_counts[new_st] = new_cnt
+            atoms_in_state.setdefault(new_st, set()).add(i)
+            dst_new = c_dst.get(new_st, 0)
+            if new_cnt > dst_new:
+                need += 1
+                deficit[new_st] = new_cnt - dst_new
+
+        def update_bond(pair, delta):
+            old_order = cur_bonds.get(pair, 0)
+            new_order = old_order + delta
+            if new_order:
+                cur_bonds[pair] = new_order
+            else:
+                cur_bonds.pop(pair, None)
+            if cur_btypes is not None:
+                u, v = pair
+                z1, z2 = (z_src[u], z_src[v]) if z_src[u] <= z_src[v] else (z_src[v], z_src[u])
+                if old_order:
+                    k_old = (z1, z2, old_order)
+                    if cur_btypes[k_old] == 1:
+                        del cur_btypes[k_old]
+                    else:
+                        cur_btypes[k_old] -= 1
+                if new_order:
+                    k_new = (z1, z2, new_order)
+                    cur_btypes[k_new] = cur_btypes.get(k_new, 0) + 1
+
+        def search(rem_b, rem_f):
+            rem = rem_b + rem_f
+            if need > 2 * rem:
+                return
+            if rem == 0:
+                if need != 0:
+                    return
+                if cur_btypes is not None and cur_btypes != btype_dst:
+                    return
+                if any(cur_lone[i] < 0 for i in src_heavy):
+                    return
+                sig = (tuple(sorted(used_b)), tuple(sorted(used_f)))
+                if sig in visited:
+                    return
+                visited.add(sig)
+                chosen = [break_cands[i][3] for i in sig[0]] + [form_cands[i][3] for i in sig[1]]
+                changes = attempt(chosen)
+                if changes is not None:
+                    found.append((sum(key(a) in given for a in chosen), chosen, changes))
+                return
+
+            if need > 0:
+                # At least one remaining arrow must touch an atom whose current state has a surplus
+                # over c_dst. Branching on the rarest surplus state keeps branching factor ~2-6.
+                req_st = min(deficit, key=lambda st: len(atoms_in_state[st]))
+                req_atoms = list(atoms_in_state[req_st])
+                b_pool = sorted({idx for a in req_atoms for idx in break_by_atom[a] if idx not in used_b_set}) if rem_b else ()
+                f_pool = sorted({idx for a in req_atoms for idx in form_by_atom[a] if idx not in used_f_set}) if rem_f else ()
+            else:
+                # Only possible for size == 2, delta_b == 0 when c_src == c_dst: pick the break arrow first,
+                # which immediately creates need >= 2 so the next level branches tightly.
+                b_pool = [i for i in range(len(break_cands)) if i not in used_b_set] if rem_b else ()
+                f_pool = () if rem_b else [i for i in range(len(form_cands)) if i not in used_f_set]
+
+            for idx in b_pool:
+                pair, other, head, _ = break_cands[idx]
+                if cur_bonds.get(pair, 0) <= 0:
+                    continue
+                used_b.append(idx)
+                used_b_set.add(idx)
+                update_bond(pair, -1)
+                update_atom(other, 1, -1, 0)
+                update_atom(head, -1, -1, 2)
+                search(rem_b - 1, rem_f)
+                update_atom(head, 1, 1, -2)
+                update_atom(other, -1, 1, 0)
+                update_bond(pair, 1)
+                used_b_set.remove(idx)
+                used_b.pop()
+
+            for idx in f_pool:
+                pair, donor, target, _ = form_cands[idx]
+                if cur_bonds.get(pair, 0) >= 3:
+                    continue
+                # If no break arrows remain to replenish lone pairs, reject depleted donors early.
+                if rem_b == 0 and cur_lone[donor] < 2:
+                    continue
+                used_f.append(idx)
+                used_f_set.add(idx)
+                update_bond(pair, 1)
+                update_atom(donor, 1, 1, -2)
+                update_atom(target, -1, 1, 0)
+                search(rem_b, rem_f - 1)
+                update_atom(target, 1, -1, 0)
+                update_atom(donor, -1, -1, 2)
+                update_bond(pair, -1)
+                used_f_set.remove(idx)
+                used_f.pop()
+
+        search(n_break, n_form)
         if found:
             _, chosen, changes = max(found, key=lambda item: item[0])
             # Show the model's own form (and curve direction) for every arrow it got right.
@@ -935,12 +1255,13 @@ def render_block(block):
         absent={'none','null','n/a','not applicable','no reagents','no conditions','-','—'}
         block=block.model_copy(update={field:'' if getattr(block,field).strip().casefold() in absent else getattr(block,field) for field in ('reagents','conditions')})
         result.update(block.model_dump())
+        precomputed=None
         if len(block.reactants)==len(block.products)==1:
             left=molecule_result(block.reactants[0]);right=molecule_result(block.products[0])
             if left['smiles']==right['smiles']:
-                from .models import MoleculeBlock
-                return render_block(MoleculeBlock(type='molecule',**block.reactants[0].model_dump()))
-        result.update(reaction_result(block))
+                return {'id':str(uuid4()),'type':'molecule',**left}
+            precomputed=([left],[right])
+        result.update(reaction_result(block,precomputed=precomputed))
     elif block.type == 'resonance':
         result.update(resonance_result(block))
     elif block.type == 'mechanism':
@@ -1056,11 +1377,14 @@ _GROUPS = [
     ('Imine', '[CX3]=[NX2]'), ('Thiol', '[SX2H1]'), ('Alkene', '[CX3]=[CX3]'), ('Alkyne', '[CX2]#[CX2]'),
     ('Aryl halide', 'c[F,Cl,Br,I]'), ('Haloalkane', '[CX4][F,Cl,Br,I]'), ('Benzene ring', 'c1ccccc1'),
 ]
-_GROUP_PATTERNS = [(name, Chem.MolFromSmarts(smarts)) for name, smarts in _GROUPS]
+@lru_cache(maxsize=1)
+def _group_patterns():
+    return [(name, Chem.MolFromSmarts(smarts)) for name, smarts in _GROUPS]
+
 
 def functional_groups(mol):
     groups, claimed = [], set()
-    for name, pattern in _GROUP_PATTERNS:
+    for name, pattern in _group_patterns():
         matches = [m for m in mol.GetSubstructMatches(pattern) if not (name in ('Ketone', 'Ether', 'Alcohol', 'Aldehyde') and set(m) <= claimed)]
         if not matches:
             continue

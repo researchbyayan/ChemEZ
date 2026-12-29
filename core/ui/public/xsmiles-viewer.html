@@ -17,8 +17,24 @@ window.addEventListener('message',async event=>{
   try{
     if(!window.RDKit){
       (0,eval)(data.rdkit);
-      const binary=Uint8Array.from(atob(data.wasm.slice(data.wasm.indexOf(',')+1)),c=>c.charCodeAt(0));
-      window.RDKit=await initRDKitModule({wasmBinary:binary});
+      if(data.wasmBinary){
+        const bytes=data.wasmBinary instanceof Uint8Array?data.wasmBinary:new Uint8Array(data.wasmBinary);
+        window.RDKit=await initRDKitModule({
+          instantiateWasm(imports,receive){
+            if(typeof WebAssembly.instantiateStreaming==='function'&&typeof Response==='function'){
+              WebAssembly.instantiateStreaming(Promise.resolve(new Response(bytes,{headers:{'Content-Type':'application/wasm'}})),imports)
+                .then(result=>receive(result.instance,result.module))
+                .catch(()=>WebAssembly.instantiate(bytes,imports).then(result=>receive(result.instance,result.module)));
+            }else{
+              WebAssembly.instantiate(bytes,imports).then(result=>receive(result.instance,result.module));
+            }
+            return {};
+          }
+        });
+      }else{
+        const binary=Uint8Array.from(atob(data.wasm.slice(data.wasm.indexOf(',')+1)),c=>c.charCodeAt(0));
+        window.RDKit=await initRDKitModule({wasmBinary:binary});
+      }
       (0,eval)(data.xsmiles);
     }
     const view=document.getElementById('view');

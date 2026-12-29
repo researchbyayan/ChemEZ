@@ -27,6 +27,145 @@ def formula_info(text):
     return {'formula':f.formula,'mass':f.mass,'exact_mass':f.isotope.mass,'composition':{symbol:int(row[0]) for symbol,row in composition.items()}}
 
 
+# Exact conversion factors to base unit per dimension (verified against pint / SI definitions).
+# Bare single letters with ambiguous SI meanings (C=coulomb, F=farad, S=siemens) stay in pint.
+_LINEAR_UNITS: dict[str, tuple[str, float]] = {
+    # Mass (base: kg)
+    'kg': ('mass', 1.0), 'kilogram': ('mass', 1.0), 'kilograms': ('mass', 1.0),
+    'g': ('mass', 1e-3), 'gram': ('mass', 1e-3), 'grams': ('mass', 1e-3),
+    'mg': ('mass', 1e-6), 'milligram': ('mass', 1e-6), 'milligrams': ('mass', 1e-6),
+    'ug': ('mass', 1e-9), 'µg': ('mass', 1e-9), 'μg': ('mass', 1e-9),
+    'microgram': ('mass', 1e-9), 'micrograms': ('mass', 1e-9),
+    'ng': ('mass', 1e-12), 'nanogram': ('mass', 1e-12), 'nanograms': ('mass', 1e-12),
+    'pg': ('mass', 1e-15), 'picogram': ('mass', 1e-15), 'picograms': ('mass', 1e-15),
+    't': ('mass', 1e3), 'tonne': ('mass', 1e3), 'tonnes': ('mass', 1e3),
+    'lb': ('mass', 0.45359237), 'lbs': ('mass', 0.45359237),
+    'pound': ('mass', 0.45359237), 'pounds': ('mass', 0.45359237),
+    'oz': ('mass', 0.028349523125), 'ounce': ('mass', 0.028349523125), 'ounces': ('mass', 0.028349523125),
+    'amu': ('mass', 1.6605390666e-27), 'Da': ('mass', 1.6605390666e-27),
+    'dalton': ('mass', 1.6605390666e-27), 'daltons': ('mass', 1.6605390666e-27),
+    'kDa': ('mass', 1.6605390666e-24),
+    # Volume (base: L)
+    'L': ('volume', 1.0), 'l': ('volume', 1.0),
+    'liter': ('volume', 1.0), 'liters': ('volume', 1.0), 'litre': ('volume', 1.0), 'litres': ('volume', 1.0),
+    'mL': ('volume', 1e-3), 'ml': ('volume', 1e-3),
+    'milliliter': ('volume', 1e-3), 'milliliters': ('volume', 1e-3),
+    'millilitre': ('volume', 1e-3), 'millilitres': ('volume', 1e-3),
+    'uL': ('volume', 1e-6), 'ul': ('volume', 1e-6), 'µL': ('volume', 1e-6), 'µl': ('volume', 1e-6),
+    'μL': ('volume', 1e-6), 'μl': ('volume', 1e-6),
+    'microliter': ('volume', 1e-6), 'microliters': ('volume', 1e-6),
+    'microlitre': ('volume', 1e-6), 'microlitres': ('volume', 1e-6),
+    'nL': ('volume', 1e-9), 'nl': ('volume', 1e-9), 'nanoliter': ('volume', 1e-9), 'nanoliters': ('volume', 1e-9),
+    'dL': ('volume', 1e-1), 'dl': ('volume', 1e-1), 'deciliter': ('volume', 1e-1), 'deciliters': ('volume', 1e-1),
+    'cL': ('volume', 1e-2), 'cl': ('volume', 1e-2),
+    'm3': ('volume', 1e3), 'm^3': ('volume', 1e3), 'm**3': ('volume', 1e3),
+    'dm3': ('volume', 1.0), 'dm^3': ('volume', 1.0), 'dm**3': ('volume', 1.0),
+    'cm3': ('volume', 1e-3), 'cm^3': ('volume', 1e-3), 'cm**3': ('volume', 1e-3), 'cc': ('volume', 1e-3),
+    'mm3': ('volume', 1e-6), 'mm^3': ('volume', 1e-6), 'mm**3': ('volume', 1e-6),
+    # Amount of substance (base: mol)
+    'kmol': ('amount', 1e3), 'mol': ('amount', 1.0), 'mole': ('amount', 1.0), 'moles': ('amount', 1.0),
+    'mmol': ('amount', 1e-3), 'millimole': ('amount', 1e-3), 'millimoles': ('amount', 1e-3),
+    'umol': ('amount', 1e-6), 'µmol': ('amount', 1e-6), 'μmol': ('amount', 1e-6),
+    'micromole': ('amount', 1e-6), 'micromoles': ('amount', 1e-6),
+    'nmol': ('amount', 1e-9), 'nanomole': ('amount', 1e-9), 'nanomoles': ('amount', 1e-9),
+    'pmol': ('amount', 1e-12), 'picomole': ('amount', 1e-12), 'picomoles': ('amount', 1e-12),
+    'fmol': ('amount', 1e-15), 'femtomole': ('amount', 1e-15), 'femtomoles': ('amount', 1e-15),
+    # Molarity (base: mol/L)
+    'M': ('molarity', 1.0), 'mol/L': ('molarity', 1.0), 'mol/l': ('molarity', 1.0), 'molar': ('molarity', 1.0),
+    'mM': ('molarity', 1e-3), 'mmol/L': ('molarity', 1e-3), 'mmol/l': ('molarity', 1e-3), 'millimolar': ('molarity', 1e-3),
+    'uM': ('molarity', 1e-6), 'µM': ('molarity', 1e-6), 'μM': ('molarity', 1e-6),
+    'umol/L': ('molarity', 1e-6), 'µmol/L': ('molarity', 1e-6), 'μmol/L': ('molarity', 1e-6), 'micromolar': ('molarity', 1e-6),
+    'nM': ('molarity', 1e-9), 'nmol/L': ('molarity', 1e-9), 'nanomolar': ('molarity', 1e-9),
+    'pM': ('molarity', 1e-12), 'pmol/L': ('molarity', 1e-12), 'picomolar': ('molarity', 1e-12),
+    'fM': ('molarity', 1e-15),
+    # Length (base: m)
+    'km': ('length', 1e3), 'kilometer': ('length', 1e3), 'kilometers': ('length', 1e3),
+    'kilometre': ('length', 1e3), 'kilometres': ('length', 1e3),
+    'm': ('length', 1.0), 'meter': ('length', 1.0), 'meters': ('length', 1.0),
+    'metre': ('length', 1.0), 'metres': ('length', 1.0),
+    'dm': ('length', 1e-1), 'cm': ('length', 1e-2), 'centimeter': ('length', 1e-2), 'centimeters': ('length', 1e-2),
+    'mm': ('length', 1e-3), 'millimeter': ('length', 1e-3), 'millimeters': ('length', 1e-3),
+    'um': ('length', 1e-6), 'µm': ('length', 1e-6), 'μm': ('length', 1e-6),
+    'micrometer': ('length', 1e-6), 'micrometers': ('length', 1e-6), 'micron': ('length', 1e-6), 'microns': ('length', 1e-6),
+    'nm': ('length', 1e-9), 'nanometer': ('length', 1e-9), 'nanometers': ('length', 1e-9),
+    'pm': ('length', 1e-12), 'picometer': ('length', 1e-12), 'picometers': ('length', 1e-12),
+    'angstrom': ('length', 1e-10), 'angstroms': ('length', 1e-10), 'Å': ('length', 1e-10),
+    'in': ('length', 0.0254), 'inch': ('length', 0.0254), 'inches': ('length', 0.0254),
+    'ft': ('length', 0.3048), 'foot': ('length', 0.3048), 'feet': ('length', 0.3048),
+    'yd': ('length', 0.9144), 'yard': ('length', 0.9144), 'yards': ('length', 0.9144),
+    'mi': ('length', 1609.344), 'mile': ('length', 1609.344), 'miles': ('length', 1609.344),
+    # Pressure (base: Pa)
+    'Pa': ('pressure', 1.0), 'pascal': ('pressure', 1.0), 'pascals': ('pressure', 1.0),
+    'kPa': ('pressure', 1e3), 'kilopascal': ('pressure', 1e3), 'kilopascals': ('pressure', 1e3),
+    'MPa': ('pressure', 1e6), 'megapascal': ('pressure', 1e6),
+    'bar': ('pressure', 1e5), 'mbar': ('pressure', 1e2), 'millibar': ('pressure', 1e2),
+    'atm': ('pressure', 101325.0), 'atmosphere': ('pressure', 101325.0), 'atmospheres': ('pressure', 101325.0),
+    'torr': ('pressure', 101325.0 / 760.0), 'Torr': ('pressure', 101325.0 / 760.0),
+    'mmHg': ('pressure', 101325.0 / 760.0),
+    'psi': ('pressure', 6894.757293168361),
+    # Energy (base: J)
+    'J': ('energy', 1.0), 'joule': ('energy', 1.0), 'joules': ('energy', 1.0),
+    'kJ': ('energy', 1e3), 'kilojoule': ('energy', 1e3), 'kilojoules': ('energy', 1e3),
+    'MJ': ('energy', 1e6), 'mJ': ('energy', 1e-3),
+    'cal': ('energy', 4.184), 'calorie': ('energy', 4.184), 'calories': ('energy', 4.184),
+    'kcal': ('energy', 4184.0), 'kilocalorie': ('energy', 4184.0), 'kilocalories': ('energy', 4184.0),
+    'eV': ('energy', 1.602176634e-19), 'electronvolt': ('energy', 1.602176634e-19),
+    'keV': ('energy', 1.602176634e-16), 'MeV': ('energy', 1.602176634e-13),
+    'Wh': ('energy', 3600.0), 'kWh': ('energy', 3.6e6),
+    # Time (base: s)
+    's': ('time', 1.0), 'sec': ('time', 1.0), 'second': ('time', 1.0), 'seconds': ('time', 1.0),
+    'ms': ('time', 1e-3), 'millisecond': ('time', 1e-3), 'milliseconds': ('time', 1e-3),
+    'us': ('time', 1e-6), 'µs': ('time', 1e-6), 'μs': ('time', 1e-6),
+    'microsecond': ('time', 1e-6), 'microseconds': ('time', 1e-6),
+    'ns': ('time', 1e-9), 'nanosecond': ('time', 1e-9), 'nanoseconds': ('time', 1e-9),
+    'ps': ('time', 1e-12), 'fs': ('time', 1e-15),
+    'min': ('time', 60.0), 'minute': ('time', 60.0), 'minutes': ('time', 60.0),
+    'h': ('time', 3600.0), 'hr': ('time', 3600.0), 'hour': ('time', 3600.0), 'hours': ('time', 3600.0),
+    'd': ('time', 86400.0), 'day': ('time', 86400.0), 'days': ('time', 86400.0),
+}
+_TEMP_UNITS: dict[str, str] = {
+    'K': 'K', 'kelvin': 'K', 'kelvins': 'K',
+    'degC': 'C', '°C': 'C', 'celsius': 'C',
+    'degF': 'F', '°F': 'F', 'fahrenheit': 'F',
+}
+_WORD_LOWER_LINEAR = {k.lower(): v for k, v in _LINEAR_UNITS.items() if len(k) >= 4 and k.isalpha()}
+_WORD_LOWER_TEMP = {k.lower(): v for k, v in _TEMP_UNITS.items() if len(k) >= 4}
+
+
+def _fast_lookup(unit: str):
+    key = unit.strip()
+    if key in _LINEAR_UNITS:
+        return _LINEAR_UNITS[key]
+    if key in _TEMP_UNITS:
+        return ('temperature', _TEMP_UNITS[key])
+    low = key.lower()
+    if low in _WORD_LOWER_LINEAR:
+        return _WORD_LOWER_LINEAR[low]
+    if low in _WORD_LOWER_TEMP:
+        return ('temperature', _WORD_LOWER_TEMP[low])
+    return None
+
+
+def _fast_convert(value: float, source: str, target: str) -> float | None:
+    src = _fast_lookup(source)
+    dst = _fast_lookup(target)
+    if src is None or dst is None:
+        return None
+    if src[0] != dst[0]:
+        raise ValueError(f'Cannot convert between incompatible dimensions ({source} and {target}).')
+    if src[0] == 'temperature':
+        s_scale, d_scale = src[1], dst[1]
+        if s_scale == d_scale:
+            return float(value)
+        kelvin = value + 273.15 if s_scale == 'C' else (value + 459.67) * (5.0 / 9.0) if s_scale == 'F' else value
+        if d_scale == 'K':
+            return float(kelvin)
+        if d_scale == 'C':
+            return float(kelvin - 273.15)
+        return float(kelvin * 9.0 / 5.0 - 459.67)
+    return float(value * (src[1] / dst[1]))
+
+
 @lru_cache(maxsize=1)
 def _units():
     from pint import UnitRegistry
@@ -37,10 +176,14 @@ def convert(value,source,target):
     if not math.isfinite(value) or abs(value)>1e100:
         raise ValueError('Value is outside the supported range.')
     for unit in (source,target):
-        if len(unit)>60 or not re.fullmatch(r'[A-Za-zµμ°0-9 /*^.-]+',unit):
+        if len(unit)>60 or not re.fullmatch(r'[A-Za-zµμ°Å0-9 /*^.-]+',unit):
             raise ValueError('Unsupported unit expression.')
         if any(abs(int(n))>12 for n in re.findall(r'[-+]?\d+',unit)):
             raise ValueError('Unit exponents are too large.')
+    fast=_fast_convert(value,source,target)
+    if fast is not None:
+        if not math.isfinite(fast):raise ValueError('Conversion is not finite.')
+        return fast
     u=_units()
     converted=u.Quantity(value,source).to(target)
     result=float(converted.magnitude)

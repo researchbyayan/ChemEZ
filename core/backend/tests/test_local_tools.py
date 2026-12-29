@@ -62,3 +62,20 @@ def test_results_are_written_the_way_a_chemist_writes_them():
     assert significant(253.3125) == '253.3' and significant(0.25) == '0.25' and significant(1000.0) == '1000'
     assert '253.3 kPa' in answer('Convert 2.5 atm to kPa')
     assert '98.08 g/mol' in answer('molar mass of H2SO4')
+
+
+def test_fast_unit_table_matches_pint_and_falls_back_for_exotic_units():
+    from chemez.local_tools import _units, convert
+    cases = [
+        (250, 'mg', 'g'), (2.5, 'atm', 'kPa'), (760, 'torr', 'atm'),
+        (25, 'degC', 'kelvin'), (300, 'K', 'degC'), (68, 'degF', 'degC'),
+        (1.5, 'L', 'mL'), (500, 'uL', 'mL'), (2, 'kcal', 'kJ'),
+        (100, 'mM', 'M'), (50, 'nm', 'angstrom'), (1.5, 'hr', 's'),
+    ]
+    u = _units()
+    for val, src, dst in cases:
+        expected = float(u.Quantity(val, src).to(dst).magnitude)
+        assert convert(val, src, dst) == pytest.approx(expected, rel=1e-9), (val, src, dst)
+    # Exotic compound units still work via lazy pint fallback.
+    assert convert(8.314, 'J / mol / K', 'cal / mol / K') == pytest.approx(1.98709369, rel=1e-5)
+    assert convert(1.0, 'g / cm**3', 'kg / m**3') == pytest.approx(1000.0, rel=1e-9)

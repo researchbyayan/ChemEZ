@@ -25,7 +25,8 @@ COPY core/backend/vendor core/backend/vendor
 COPY web/*.py web/
 COPY package.json publik-app-token.txt ./
 COPY --from=screens /app/dist-web dist-web
-ENV PYTHONPATH=/app/core/backend:/app/core/backend/vendor:/app PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONPATH=/app/core/backend:/app/core/backend/vendor:/app PYTHONUNBUFFERED=1
+RUN python -m compileall -q core/backend/chemez web
 USER chemez
 # Fail the build, not the first visit, if a file, package or system library is missing.
 RUN python -c "import web.server; from rdkit.Chem.Draw import rdMolDraw2D"

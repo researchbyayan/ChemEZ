@@ -113,7 +113,8 @@ async def test_chat_restore_delete_and_no_plaintext_secret(client,tmp_path):
     await configure(client)
     response=await client.post('/chat',json={'text':'Draw ethanol and explain it'})
     events=[json.loads(line) for line in response.text.splitlines()]
-    assert [e['type'] for e in events if e['type']!='status']==['start','block','block','done']
+    assert [e['type'] for e in events if e['type'] not in ('status','draft_delta')]==['start','block','block','done']
+    assert ''.join(e['delta'] for e in events if e['type']=='draft_delta')=='An alcohol.'
     assert any(e.get('message')=='Validating structures and formatting…' for e in events)
     cid=events[0]['conversation_id']
     restored=(await client.get('/conversations/'+cid)).json()
@@ -1063,3 +1064,89 @@ def test_reduced_doctor_visits_does_not_require_mechanism():
     from chemez.styles import style_issue
     assert style_issue([{'type':'markdown','text':'Evidence is limited.'}],'mechanism','Does fruit juice show the same association with reduced doctor visits?') is None
     assert style_issue([{'type':'markdown','text':'Hydride attacks.'}],'mechanism','Show reduction of acetone with sodium borohydride')
+
+
+async def test_live_draft_delta_streams_incrementally_without_em_dashes(tmp_path):
+    class ChunkedProvider:
+        def __init__(self,*args):pass
+        async def stream(self,messages,system=None):
+            payload=json.dumps({'blocks':[{'type':'markdown','text':'Ethanol \u2014 a polar alcohol.'},{'type':'molecule','smiles':'CCO','label':'Ethanol'}]})
+            for i in range(0,len(payload),7):
+                yield payload[i:i+7]
+    app=create_app(tmp_path,'token',MemoryVault(),ChunkedProvider)
+    async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test',headers={'Authorization':'Bearer token'}) as client:
+        await configure(client)
+        events=[json.loads(l) for l in (await client.post('/chat',json={'text':'Explain ethanol'})).text.splitlines()]
+    deltas=[e['delta'] for e in events if e['type']=='draft_delta']
+    assert len(deltas)>=2
+    joined=''.join(deltas)
+    assert 'Ethanol' in joined and 'polar alcohol.' in joined
+    assert '\u2014' not in joined
+    assert 'CCO' not in joined
+
+
+async def test_auto_title_runs_in_background_without_blocking_chat_or_failing_on_closed_db(tmp_path,monkeypatch):
+    monkeypatch.setenv('CHEMEZ_MODEL_DECISIONS','1')
+    release_title=asyncio.Event()
+    title_started=asyncio.Event()
+    class SlowTitleProvider:
+        def __init__(self,*args):pass
+        async def stream(self,messages,system=None):
+            text=messages[-1]['content']['text']
+            if text.startswith('Name this chemistry chat'):
+                title_started.set()
+                await release_title.wait()
+                yield 'Ethanol Polarity'
+            else:
+                yield json.dumps({'visual':False,'blocks':[{'type':'markdown','text':'Ethanol is polar.'}]})
+    app=create_app(tmp_path,'token',MemoryVault(),SlowTitleProvider)
+    async with AsyncClient(transport=ASGITransport(app=app),base_url='http://test',headers={'Authorization':'Bearer token'}) as client:
+        await configure(client)
+        response=await asyncio.wait_for(client.post('/chat',json={'text':'Why is ethanol polar?'}),timeout=3.0)
+        assert response.status_code==200
+        # Stream closed and composer unlocked BEFORE the slow title call completed.
+        assert not app.state.busy
+        await asyncio.wait_for(title_started.wait(),timeout=2.0)
+        # Closing the DB while auto_title is in flight must not raise an unhandled exception.
+        app.state.store.db.close()
+        release_title.set()
+        if app.state.background_tasks:
+            await asyncio.gather(*list(app.state.background_tasks),return_exceptions=True)
+
+
+def test_fts5_backfills_existing_db_and_delete_skips_sync_vacuum(tmp_path,monkeypatch):
+    import sqlite3
+    db=sqlite3.connect(tmp_path/'chemez.sqlite3')
+    db.executescript('''
+        CREATE TABLE settings (id INTEGER PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE conversations (id TEXT PRIMARY KEY, title TEXT NOT NULL, updated TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, named INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE messages (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created TEXT NOT NULL, response_style TEXT, follow_ups TEXT);
+        CREATE TABLE message_search (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, text TEXT NOT NULL);
+    ''')
+    db.execute("INSERT INTO conversations VALUES ('c1','Legacy chat','2026-01-01',0,0,0)")
+    db.execute("INSERT INTO messages VALUES ('m1','c1','assistant','[{\"type\":\"markdown\",\"text\":\"Grignard reagents add to ketones.\"}]','2026-01-01',NULL,NULL)")
+    db.execute("INSERT INTO message_search VALUES ('m1','c1','Grignard reagents add to ketones.')")
+    db.commit()
+    db.close()
+
+    store=Store(tmp_path)
+    assert store._fts is True
+    hits=store.search('Grignard')
+    assert len(hits)==1 and hits[0]['id']=='c1' and 'Grignard' in hits[0]['snippet']
+
+    compact_calls=[]
+    monkeypatch.setattr(store,'compact',lambda:compact_calls.append(True))
+    store.delete('c1')
+    assert compact_calls==[]
+    assert store.search('Grignard')==[]
+
+
+def test_c13_sqlite_matches_json_fallback(monkeypatch):
+    from pathlib import Path
+    from chemez import c13
+    if not c13.SQLITE_TABLE.exists() or not c13.TABLE.exists():
+        pytest.skip('c13 tables not present')
+    sql_pred=c13.predict('CC(=O)Oc1ccccc1C(=O)O')
+    monkeypatch.setattr(c13,'SQLITE_TABLE',Path('/nonexistent/c13_shifts.sqlite3'))
+    json_pred=c13.predict('CC(=O)Oc1ccccc1C(=O)O')
+    assert sql_pred==json_pred and len(sql_pred)==9

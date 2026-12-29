@@ -5,8 +5,29 @@ bonded to, hybridisation, hydrogen count, neighbouring hydrogens) so the model c
 the shifts, then checks the counts any correct spectrum must satisfy for this structure.
 """
 import re
-from rdkit import Chem
-from rdkit.Chem import rdMolDescriptors
+
+
+class _LazyModule:
+    def __init__(self, name, loader, ns):
+        self._name, self._loader, self._ns = name, loader, ns
+    def __getattr__(self, attr):
+        mod = self._loader()
+        self._ns[self._name] = mod
+        return getattr(mod, attr)
+
+
+def _load_chem():
+    from rdkit import Chem
+    return Chem
+
+
+def _load_descriptors():
+    from rdkit.Chem import rdMolDescriptors
+    return rdMolDescriptors
+
+
+Chem = _LazyModule('Chem', _load_chem, globals())
+rdMolDescriptors = _LazyModule('rdMolDescriptors', _load_descriptors, globals())
 
 
 def _unique(mol, symbol):

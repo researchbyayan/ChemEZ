@@ -314,3 +314,35 @@ async def test_nvidia_trial_throttle_respects_retry_after_without_switching_mode
         with pytest.raises(ProviderError,match='rate limit'):_=[x async for x in adapter.stream([])]
     assert len(calls)==expected_calls
     assert len({r.content for r in calls})==1
+
+
+async def test_shared_http_client_pooled_only_when_transport_is_none():
+    import chemez.providers as providers
+    p1=Provider({'provider':'openai','model':'test'},'k')
+    p2=Provider({'provider':'openai','model':'test'},'k')
+    async with p1._http_client(10) as c1, p2._http_client(20) as c2:
+        assert c1 is c2
+    custom=Provider({'provider':'openai','model':'test'},'k',httpx.MockTransport(lambda _:httpx.Response(200)))
+    async with custom._http_client(10) as c3:
+        assert c3 is not c1
+    await providers.close_shared_clients()
+
+
+async def test_ollama_tags_cached_for_30_seconds_on_default_transport(monkeypatch):
+    import chemez.providers as providers
+    providers.clear_ollama_tags_cache()
+    calls=[]
+    class FakeClient:
+        async def get(self,url,timeout=None):
+            calls.append(url)
+            return httpx.Response(200,json={'models':[{'name':'llama3:8b'}]},request=httpx.Request('GET',url))
+    monkeypatch.setattr(providers,'_shared_client',lambda:FakeClient())
+    adapter=Provider({'provider':'ollama','model':'llama3:8b'},'')
+    first=await adapter.local_models()
+    second=await adapter.local_models()
+    assert first==second==[{'id':'llama3:8b','label':'llama3:8b'}]
+    assert len(calls)==1
+    # Explicit refresh (Load available models) fetches again.
+    await adapter.models()
+    assert len(calls)==2
+    providers.clear_ollama_tags_cache()

@@ -7,9 +7,30 @@ checked with RDKit; a model may only suggest which name was meant.
 """
 import difflib, json, re, sqlite3
 import httpx
-from rdkit import Chem
-from rdkit.Chem import rdMolDescriptors
 from .common_names import COMMON, normalize
+
+
+class _LazyModule:
+    def __init__(self, name, loader, ns):
+        self._name, self._loader, self._ns = name, loader, ns
+    def __getattr__(self, attr):
+        mod = self._loader()
+        self._ns[self._name] = mod
+        return getattr(mod, attr)
+
+
+def _load_chem():
+    from rdkit import Chem
+    return Chem
+
+
+def _load_descriptors():
+    from rdkit.Chem import rdMolDescriptors
+    return rdMolDescriptors
+
+
+Chem = _LazyModule('Chem', _load_chem, globals())
+rdMolDescriptors = _LazyModule('rdMolDescriptors', _load_descriptors, globals())
 
 PUBCHEM = 'https://pubchem.ncbi.nlm.nih.gov/rest'
 # Bump when the record format or text clean-up changes; older cached records are fetched again.

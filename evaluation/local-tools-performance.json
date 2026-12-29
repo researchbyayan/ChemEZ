@@ -1,25 +1,25 @@
 {
   "first_use_ms": {
-    "units": 766.4291099990805,
-    "formula": 15.53843399960897,
-    "balance": 2.3118549997889204
+    "units": 3.93046899989713,
+    "formula": 28.377729999192525,
+    "balance": 1.0872370039578527
   },
   "warm": {
     "units": {
-      "median_ms": 0.3024754996658885,
-      "max_ms": 1.739158999043866
+      "median_ms": 0.0154310000652913,
+      "max_ms": 0.07160600216593593
     },
     "formula": {
-      "median_ms": 0.16552499982935842,
-      "max_ms": 5.477573000462144
+      "median_ms": 0.08818249625619501,
+      "max_ms": 0.23452699679182842
     },
     "balance": {
-      "median_ms": 0.9459789998800261,
-      "max_ms": 18.172178000895656
+      "median_ms": 0.6082809995859861,
+      "max_ms": 1.5720800001872703
     },
     "unrelated": {
-      "median_ms": 0.003946500328311231,
-      "max_ms": 0.029402001018752344
+      "median_ms": 0.0044695007090922445,
+      "max_ms": 0.009854004019871354
     }
   },
   "packages": {
@@ -49,12 +49,5 @@
     "Development machine timings, not installer or clean-machine results.",
     "No pre-change warmed baseline; cold import timings are filesystem-cache sensitive.",
     "First use is off the async event loop; subsequent unit registry reuse is cached."
-  ],
-  "spectra_chunks": [
-    {
-      "name": "SpectralMarkdown-BfRCOYf6.js",
-      "bytes": 3015,
-      "gzip_bytes": 1485
-    }
   ]
 }

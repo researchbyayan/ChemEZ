@@ -1,4 +1,4 @@
-import {useState,useRef,useEffect,lazy,Suspense,Children,type ReactNode,type CSSProperties} from 'react';
+import {memo,useCallback,useMemo,useState,useRef,useEffect,lazy,Suspense,Children,type ComponentProps,type ReactNode,type CSSProperties} from 'react';
 import {createPortal} from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import {chemScripts} from './scripts';
@@ -17,17 +17,106 @@ import {displayName,caretCharges,plainChem,chemArrows,moleculeCaption} from './c
 import {academic} from './italics';
 import {titleCase} from './titleCase';
 import {RenderBoundary} from './RenderBoundary';
+import {errorMessage} from './errors';
 const SmilesExplorer=lazy(()=>import('./SmilesExplorer').then(module=>({default:module.SmilesExplorer})));
 
 const SpectralMarkdown=lazy(()=>import('./SpectralMarkdown'));
-export function Markdown({text}:{text:string}) {
-  text=markdownTables(text);
-  if(/(?:NMR|\bIR\b|\bMS\b|mass spectr|infrared)/i.test(text)&&text.includes('|'))return <Suspense fallback={<MarkdownBase text={text}/>}><SpectralMarkdown text={text} renderText={part=><MarkdownBase text={part}/>}/></Suspense>;
-  return <MarkdownBase text={text}/>;
+
+type MarkdownProps=ComponentProps<typeof ReactMarkdown>;
+const KATEX_OPTIONS={trust:false,strict:'ignore',throwOnError:false,maxExpand:1000,maxSize:20};
+const REMARK_PLAIN:MarkdownProps['remarkPlugins']=[remarkGfm];
+const REMARK_MATH:MarkdownProps['remarkPlugins']=[remarkGfm,remarkMath];
+const REHYPE_PLAIN:MarkdownProps['rehypePlugins']=[rehypeHighlight];
+const REHYPE_MATH:MarkdownProps['rehypePlugins']=[[rehypeKatex,KATEX_OPTIONS],rehypeHighlight];
+const CHEM_REMARK_MATH:MarkdownProps['remarkPlugins']=[remarkMath];
+const CHEM_REHYPE_MATH:MarkdownProps['rehypePlugins']=[[rehypeKatex,KATEX_OPTIONS]];
+const CHEM_COMPONENTS:MarkdownProps['components']={p:({children})=><>{children}</>};
+const MARKDOWN_COMPONENTS:MarkdownProps['components']={
+  a:({children,href})=>sourceURL(href||'')?<AnswerLink url={href!}/>:<span>{children}</span>,
+  table:({children})=><div className="markdown-table-scroll"><table>{children}</table></div>,
+  td:({children,style})=><td style={style}>{Children.toArray(children).every(child=>typeof child==='string'&&/^[,;，\s]*$/.test(child))?'–':children}</td>,
+};
+
+function hasMathSyntax(text:string):boolean{
+  return text.includes('$')||text.includes('\\ce{')||text.includes('\\(')||text.includes('\\[');
 }
-function MarkdownBase({text}:{text:string}) {
-  return <div className="markdown"><ReactMarkdown remarkPlugins={[remarkGfm,remarkMath]} rehypePlugins={[[rehypeKatex,{trust:false,strict:'ignore',throwOnError:false,maxExpand:1000,maxSize:20}],rehypeHighlight]} skipHtml components={{a:({children,href})=>sourceURL(href||'')?<AnswerLink url={href!}/>:<span>{children}</span>,table:({children})=><div className="markdown-table-scroll"><table>{children}</table></div>,td:({children,style})=><td style={style}>{Children.toArray(children).every(child=>typeof child==='string'&&/^[,;，\s]*$/.test(child))?'–':children}</td>}}>{chemScripts(prosePunctuation(text))}</ReactMarkdown></div>;
+
+// Split Markdown into top-level blocks on blank lines outside fenced code or display-math blocks,
+// so completed blocks keep stable string props and never re-parse while new tokens stream in.
+export function splitMarkdownBlocks(text:string):string[]{
+  const normalized=text.replace(/\r\n?/g,'\n');
+  if(!normalized)return [];
+  if(/^\s*\[[^\]]+\]:\s+\S/m.test(normalized))return [normalized];
+  const lines=normalized.split('\n');
+  const blocks:string[]=[];
+  let current:string[]=[];
+  let fenceChar:''|'`'|'~'='';
+  let fenceLen=0;
+  let inDisplayMath=false;
+  const flush=()=>{
+    if(current.length){
+      blocks.push(current.join('\n'));
+      current=[];
+    }
+  };
+  for(const line of lines){
+    const trimmed=line.trim();
+    if(fenceChar){
+      current.push(line);
+      const closeMatch=line.match(/^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/);
+      if(closeMatch&&closeMatch[1][0]===fenceChar&&closeMatch[1].length>=fenceLen){
+        fenceChar='';fenceLen=0;
+      }
+      continue;
+    }
+    const openMatch=line.match(/^[ ]{0,3}(`{3,}|~{3,})/);
+    if(openMatch){
+      const marker=openMatch[1];
+      if(marker[0]!=='`'||!line.slice(openMatch[0].length).includes('`')){
+        fenceChar=marker[0] as '`'|'~';
+        fenceLen=marker.length;
+        current.push(line);
+        continue;
+      }
+    }
+    if(inDisplayMath){
+      current.push(line);
+      if(trimmed.endsWith('$$'))inDisplayMath=false;
+      continue;
+    }
+    if(trimmed==='$$'||(trimmed.startsWith('$$')&&trimmed.length>2&&!trimmed.endsWith('$$'))){
+      inDisplayMath=true;
+      current.push(line);
+      continue;
+    }
+    if(trimmed===''){
+      flush();
+    }else{
+      current.push(line);
+    }
+  }
+  flush();
+  return blocks.length?blocks:[normalized];
 }
+
+const MarkdownBlock=memo(function MarkdownBlock({text}:{text:string}){
+  const processed=useMemo(()=>chemScripts(prosePunctuation(text)),[text]);
+  const math=hasMathSyntax(processed);
+  return <ReactMarkdown remarkPlugins={math?REMARK_MATH:REMARK_PLAIN} rehypePlugins={math?REHYPE_MATH:REHYPE_PLAIN} skipHtml components={MARKDOWN_COMPONENTS}>{processed}</ReactMarkdown>;
+});
+
+const MarkdownBase=memo(function MarkdownBase({text}:{text:string}){
+  const blocks=useMemo(()=>splitMarkdownBlocks(text),[text]);
+  return <div className="markdown">{blocks.map((block,index)=><MarkdownBlock key={index} text={block}/>)}</div>;
+});
+
+export const Markdown=memo(function Markdown({text}:{text:string}){
+  const normalized=useMemo(()=>markdownTables(text),[text]);
+  const renderPart=useCallback((part:string)=><MarkdownBase text={part}/>,[]);
+  if(/(?:NMR|\bIR\b|\bMS\b|mass spectr|infrared)/i.test(normalized)&&normalized.includes('|'))return <Suspense fallback={<MarkdownBase text={normalized}/>}><SpectralMarkdown text={normalized} renderText={renderPart}/></Suspense>;
+  return <MarkdownBase text={normalized}/>;
+});
+
 function AnswerLink({url}:{url:string}){
   const [error,setError]=useState('');
   return <><a className="reference-link" href={url} target="_blank" rel="noopener noreferrer" aria-label="Click Here" onClick={event=>{
@@ -49,21 +138,21 @@ export function Formula({value}:{value:string}){
   return <>{body.split(/(\d+)/).map((part,index)=>/^\d+$/.test(part)?<sub key={index}>{part}</sub>:part)}{match&&<sup>{match[2].slice(1)}{match[2][0]==='-'?'\u2212':'+'}</sup>}</>;
 }
 export {displayName};
-// "Proton transfer: the base takes the H" → the stage name in weight, the explanation after it in regular text.
+// "Proton transfer: the base takes the H" -> the stage name in weight, the explanation after it in regular text.
 function StepLabel({text}:{text:string}){
-  // "Stage: explanation" → the stage in weight with its colon, then the explanation as a full sentence.
+  // "Stage: explanation" -> the stage in weight with its colon, then the explanation as a full sentence.
   const sentence=(value:string)=>{const t=value.trim();if(!t)return t;const first=t[0].toUpperCase()+t.slice(1);return /[.!?)]$/.test(first)?first:first+'.';};
   const at=text.indexOf(':');
   return at>0&&at<60?<p className="step-label"><strong>{academic(text.slice(0,at))}:</strong> <span>{academic(sentence(text.slice(at+1)))}</span></p>:<p className="step-label"><strong>{academic(text.trim())}</strong></p>;
 }
-// "SN2" → S with a subscript N, then 2; other families as written.
+// "SN2" -> S with a subscript N, then 2; other families as written.
 function familyLabel(family:string){const m=/^S(N)(1|2|Ar)$/.exec(family);return m?<>S<sub>N</sub>{m[2]}</>:family;}
 // Reagent text: inline math when the model wrote it; otherwise the card's own type with subscript
 // counts and superscript charges (AlCl3 -> AlCl₃, Et2O -> Et₂O, H3O+ -> H₃O⁺), so one line never
 // mixes KaTeX's serif with the sans-serif around it.
 export function ChemText({text}:{text:string}){
   if(/[$\\]/.test(text))text=chemScripts(text);
-  if(/[$\\]/.test(text))return <ReactMarkdown remarkPlugins={[remarkMath]} rehypePlugins={[[rehypeKatex,{trust:false,strict:'ignore',throwOnError:false,maxExpand:1000,maxSize:20}]]} skipHtml components={{p:({children})=><>{children}</>}}>{text}</ReactMarkdown>;
+  if(/[$\\]/.test(text))return <ReactMarkdown remarkPlugins={CHEM_REMARK_MATH} rehypePlugins={CHEM_REHYPE_MATH} skipHtml components={CHEM_COMPONENTS}>{text}</ReactMarkdown>;
   text=caretCharges(chemArrows(text));
   return <>{text.split(/((?:[A-Z][a-z]?|\))\d+|\^\d*[+\u2212-]|(?<=[A-Za-z\d)\]])[+\u2212-](?=$|[\s;,)]))/).map((part,index)=>{
     if(/^(?:\^\d*)?[+\u2212-]$/.test(part))return <sup key={index}>{part.replace('^','').replace('-','\u2212')}</sup>;
@@ -156,7 +245,7 @@ function ResonanceView({block:b}:{block:Extract<Block,{type:'resonance'}>}){
       {b.hybrid&&<div className="resonance-hybrid"><span className="hybrid-label">Delocalized representation</span><div className="structure reaction-participant"><StructureMenu svg={b.hybrid.svg} label={b.hybrid.label} imageStyle={structureStyle(b.hybrid.svg)}/><div className="structure-caption"><span className="structure-name">{b.hybrid.label}</span></div></div></div>}
   </figure>;
 }
-export function AnswerBlocks({blocks,onChoice}:{blocks:Block[];onChoice:(text:string)=>void}){
+export const AnswerBlocks=memo(function AnswerBlocks({blocks,onChoice}:{blocks:Block[];onChoice:(text:string)=>void}){
   const result:ReactNode[]=[];
   for(let index=0;index<blocks.length;index++){
     const block=blocks[index];
@@ -175,13 +264,13 @@ export function AnswerBlocks({blocks,onChoice}:{blocks:Block[];onChoice:(text:st
     }else result.push(<RenderBoundary key={block.id}><AnswerBlock block={block} onChoice={onChoice}/></RenderBoundary>);
   }
   return <>{result}</>;
-}
-export function AnswerBlock({block:b,onChoice}:{block:Block;onChoice:(text:string)=>void}){
+});
+export const AnswerBlock=memo(function AnswerBlock({block:b,onChoice}:{block:Block;onChoice:(text:string)=>void}){
   if(b.type==='markdown')return <Markdown text={b.text}/>;
-  if(b.type==='error')return <div className="notice error" role="alert">{b.text}</div>;
+  if(b.type==='error')return <div className="notice error" role="alert">{errorMessage(b.text)}</div>;
   if(b.type==='molecule')return <MoleculeView molecule={b}/>;
   if(b.type==='clarification')return <div className="clarification"><span className="eyebrow">A little more context</span><p><ChemText text={b.question}/></p><div className="choices">{b.options.map(option=><button key={option} onClick={()=>onChoice(plainChem(option))}><span className="choice-label"><ChemText text={option}/> ↗</span></button>)}</div></div>;
   if(b.type==='reaction')return <ReactionView block={b}/>;
   if(b.type==='resonance')return <ResonanceView block={b}/>;
   return <section className="mechanism"><h3><span className="eyebrow">Mechanism</span><span className="mechanism-title">Step by step{b.family&&<span className="mechanism-family" title="Reaction type">{familyLabel(b.family)}</span>}</span></h3><ol className="mechanism-steps">{b.steps.map((s,i)=><li key={i} className="chem-card mechanism-step"><div className="mechanism-step-header"><span className="step-number" aria-hidden="true">{i+1}</span><StepLabel text={s.label}/>{!!s.bond_changes?.length&&<div className="bond-change-list" aria-label="Bond changes">{s.bond_changes.map((change,index)=><span key={index} className={'bond-change '+change.action.toLowerCase()}>{change.action==='FORM_BOND'?'Forms':change.action==='BREAK_BOND'?'Breaks':'Changes'} {change.label}{change.action==='CHANGE_BOND'?` (${change.before} → ${change.after})`:''}</span>)}</div>}</div>{s.svg&&<StructureMenu svg={s.svg} label={s.label} name={s.iupac_name} formula={s.formula} imageStyle={structureStyle(s.svg)}/>}{s.arrows_derived&&<span className="derived-note" title="The model's arrows were missing or incomplete, so ChemEZ completed and verified them.">Arrows completed by ChemEZ</span>}{s.completed&&<span className="derived-note">{s.completed}</span>}{s.limitation&&<p className="notice mechanism-note">{s.limitation}</p>}</li>)}</ol></section>;
-}
+});

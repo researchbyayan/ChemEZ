@@ -523,3 +523,28 @@ async def test_unsaved_counts_keys_once_the_key_backup_has_answered(tmp_path):
         assert sessions_module.Session.unsaved(session) == 0
     finally:
         await history.close()
+
+
+def test_gzip_and_immutable_asset_caching_without_buffering_chat_stream(web, tmp_path):
+    (tmp_path / 'assets' / 'bundle.js').write_text('console.log("chemistry");\n' * 200)
+    raw = httpx.Client(base_url=web.server.address, timeout=30)
+    try:
+        html = raw.get('/chemez/')
+        assert html.status_code == 200
+        assert html.headers.get('cache-control') == 'no-cache'
+
+        asset = raw.get('/chemez/assets/bundle.js', headers={'Accept-Encoding': 'gzip'})
+        assert asset.status_code == 200
+        assert asset.headers.get('content-encoding') == 'gzip'
+        assert asset.headers.get('cache-control') == 'public, max-age=31536000, immutable'
+    finally:
+        raw.close()
+
+    client = web.browser('a@example.com')
+    client.put('backend/config', json={**CONFIG, 'api_key': 'k'}).raise_for_status()
+    with client.stream('POST', 'backend/chat', json={'text': 'What is aspirin?', 'images': [], 'conversation_id': None}, headers={'Accept-Encoding': 'gzip'}) as resp:
+        assert resp.status_code == 200
+        assert resp.headers.get('content-encoding') != 'gzip'
+        assert resp.headers.get('x-accel-buffering') == 'no'
+        lines = [json.loads(line) for line in resp.iter_lines() if line.strip()]
+    assert any(ev['type'] == 'done' for ev in lines)

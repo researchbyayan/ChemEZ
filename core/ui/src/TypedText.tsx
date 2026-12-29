@@ -1,16 +1,35 @@
-import {useEffect,useState} from 'react';
-import {Markdown} from './Blocks';
+import {lazy,memo,Suspense,useEffect,useRef} from 'react';
+import {streamStore,useStreamText} from './streamStore';
 
-// The answer's words type out while ChemEZ chooses and draws its diagram.
-// With Reduce Motion on, the text appears at once.
-const STEP=6,TICK=16;
-export function TypedText({text}:{text:string}){
-  const reduced=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const [shown,setShown]=useState(reduced?text.length:0);
+// Lazy-load Blocks so Vite keeps KaTeX, highlight.js and react-markdown out of the entry bundle.
+const LazyMarkdown=lazy(()=>import('./Blocks').then(module=>({default:module.Markdown})));
+
+export const TypedText=memo(function TypedText({text,live=false}:{text?:string;live?:boolean}){
+  const streamText=useStreamText();
+  const host=useRef<HTMLDivElement>(null);
+
   useEffect(()=>{
-    if(shown>=text.length)return;
-    const timer=setTimeout(()=>setShown(value=>Math.min(text.length,value+STEP)),TICK);
-    return()=>clearTimeout(timer);
-  },[shown,text]);
-  return <div className="typed-text"><span className="sr-only">{text}</span><div aria-hidden="true"><Markdown text={text.slice(0,shown)}/></div></div>;
-}
+    if(!live)return;
+    const node=host.current;
+    if(!node||typeof IntersectionObserver!=='function')return;
+    const observer=new IntersectionObserver(entries=>{
+      const entry=entries[0];
+      if(entry)streamStore.setOffscreen(!entry.isIntersecting);
+    },{threshold:0});
+    observer.observe(node);
+    return()=>{
+      observer.disconnect();
+      streamStore.setOffscreen(false);
+    };
+  },[live]);
+
+  const content=live?(streamText||text||''):(text||'');
+  if(!content)return <div ref={host} className="typed-text"/>;
+  return (
+    <div ref={host} className="typed-text">
+      <Suspense fallback={<div className="markdown"><p>{content}</p></div>}>
+        <LazyMarkdown text={content}/>
+      </Suspense>
+    </div>
+  );
+});

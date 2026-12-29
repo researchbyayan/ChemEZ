@@ -53,10 +53,51 @@ class Store:
         if 'follow_ups' not in {row[1] for row in self.db.execute('PRAGMA table_info(messages)')}:
             self.db.execute('ALTER TABLE messages ADD COLUMN follow_ups TEXT')
         self.db.execute('CREATE TABLE IF NOT EXISTS message_search (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, text TEXT NOT NULL)')
+        self.db.execute('CREATE INDEX IF NOT EXISTS message_search_conversation ON message_search(conversation_id)')
         for mid,cid,content in self.db.execute('SELECT id,conversation_id,content FROM messages WHERE id NOT IN (SELECT id FROM message_search)'):
             self.db.execute('INSERT INTO message_search VALUES (?,?,?)',(mid,cid,self.searchable(json.loads(content))))
+        self._fts = False
+        self._init_fts()
         self.db.commit()
         self.db.executescript(STUDY_SCHEMA)
+
+    def _init_fts(self):
+        """Create and sync the SQLite FTS5 index on message_search, backfilling existing DBs."""
+        try:
+            row = self.db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='messages_fts'").fetchone()
+            existed = row is not None
+            if existed and 'trigram' in (row[0] or '').lower():
+                self.db.executescript('''
+                DROP TRIGGER IF EXISTS message_search_ai;
+                DROP TRIGGER IF EXISTS message_search_ad;
+                DROP TRIGGER IF EXISTS message_search_au;
+                DROP TABLE IF EXISTS messages_fts;
+                ''')
+                existed = False
+            self.db.executescript('''
+            CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+                text,
+                conversation_id UNINDEXED,
+                content='message_search',
+                content_rowid='rowid',
+                tokenize='unicode61'
+            );
+            CREATE TRIGGER IF NOT EXISTS message_search_ai AFTER INSERT ON message_search BEGIN
+                INSERT INTO messages_fts(rowid, text, conversation_id) VALUES (new.rowid, new.text, new.conversation_id);
+            END;
+            CREATE TRIGGER IF NOT EXISTS message_search_ad AFTER DELETE ON message_search BEGIN
+                INSERT INTO messages_fts(messages_fts, rowid, text, conversation_id) VALUES ('delete', old.rowid, old.text, old.conversation_id);
+            END;
+            CREATE TRIGGER IF NOT EXISTS message_search_au AFTER UPDATE ON message_search BEGIN
+                INSERT INTO messages_fts(messages_fts, rowid, text, conversation_id) VALUES ('delete', old.rowid, old.text, old.conversation_id);
+                INSERT INTO messages_fts(rowid, text, conversation_id) VALUES (new.rowid, new.text, new.conversation_id);
+            END;
+            ''')
+            if not existed and self.db.execute('SELECT 1 FROM message_search LIMIT 1').fetchone() is not None:
+                self.db.execute("INSERT INTO messages_fts(messages_fts) VALUES('rebuild')")
+            self._fts = True
+        except sqlite3.OperationalError:
+            self._fts = False
     @staticmethod
     def searchable(content):
         if isinstance(content,str):
@@ -110,22 +151,68 @@ class Store:
         return bool(row and row[0])
     def questions(self, cid):
         return self.db.execute('SELECT COUNT(*) FROM messages WHERE conversation_id=? AND role=?', (cid,'user')).fetchone()[0]
+    @staticmethod
+    def _snippet(text, needle):
+        position = text.casefold().find(needle)
+        if position < 0:
+            return None
+        start = max(0, position - 55)
+        return ('…' if start else '') + text[start:start + 180] + ('…' if len(text) > start + 180 else '')
+
     def search(self, query):
-        needle=query.casefold()
-        results=[]
-        for chat in self.conversations():
-            snippet=None
-            for (text,) in self.db.execute('SELECT text FROM message_search WHERE conversation_id=?',(chat['id'],)):
-                position=text.casefold().find(needle)
-                if position>=0:
-                    start=max(0,position-55)
-                    snippet=('…' if start else '')+text[start:start+180]+('…' if len(text)>start+180 else '')
-                    break
-            if needle in chat['title'].casefold() or snippet is not None:
-                results.append({**chat,'snippet':snippet or chat['title']})
-            if len(results)>=50:
-                break
-        return results
+        needle = query.casefold()
+        if not needle:
+            return []
+        snippets = {}
+        matched_ids = set()
+        used_fts = False
+        # Pure alphanumeric/word phrase queries hit FTS5 unicode61 in sub-millisecond time.
+        if self._fts and any(ch.isalnum() for ch in needle):
+            fts_query = '"' + query.replace('"', '""') + '"'
+            if len(needle.split()) == 1 and needle.isalnum():
+                fts_query = fts_query + '*'
+            try:
+                for cid, text in self.db.execute(
+                    '''SELECT ms.conversation_id, ms.text
+                       FROM messages_fts
+                       JOIN message_search ms ON ms.rowid = messages_fts.rowid
+                       WHERE messages_fts MATCH ?''',
+                    (fts_query,),
+                ):
+                    if cid not in snippets:
+                        snippet = self._snippet(text, needle)
+                        if snippet is not None:
+                            snippets[cid] = snippet
+                            matched_ids.add(cid)
+                used_fts = True
+            except sqlite3.OperationalError:
+                used_fts = False
+        if not used_fts:
+            for cid, text in self.db.execute(
+                'SELECT conversation_id, text FROM message_search WHERE instr(lower(text), lower(?)) > 0',
+                (query,),
+            ):
+                if cid not in snippets:
+                    snippet = self._snippet(text, needle)
+                    if snippet is not None:
+                        snippets[cid] = snippet
+                        matched_ids.add(cid)
+        for (cid,) in self.db.execute(
+            'SELECT id FROM conversations WHERE instr(lower(title), lower(?)) > 0',
+            (query,),
+        ):
+            matched_ids.add(cid)
+        if not matched_ids:
+            return []
+        placeholders = ','.join('?' * len(matched_ids))
+        rows = self.db.execute(
+            f'SELECT id, title, updated, pinned, archived FROM conversations WHERE id IN ({placeholders}) ORDER BY pinned DESC, updated DESC LIMIT 50',
+            tuple(matched_ids),
+        ).fetchall()
+        return [
+            {'id': cid, 'title': title, 'updated': updated, 'pinned': bool(pinned), 'archived': bool(archived), 'snippet': snippets.get(cid) or title}
+            for cid, title, updated, pinned, archived in rows
+        ]
     def diagrams(self):
         results=[]
         # Read assistant diagrams directly; image attachments in user turns can
@@ -158,7 +245,6 @@ class Store:
         # A Guide Me session opened from this chat repeats its question; cards and quizzes are the learner's own and stay.
         self.db.execute('DELETE FROM tutor_sessions WHERE conversation_id=?', (cid,))
         self.db.commit()
-        self.compact()
     def compact(self):
         """Remove deleted text from the files on disk too."""
         self.db.execute('PRAGMA wal_checkpoint(TRUNCATE)')

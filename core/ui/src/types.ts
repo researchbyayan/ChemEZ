@@ -17,7 +17,7 @@ export interface ImageAttachment {name:string;mime:'image/png'|'image/jpeg'|'ima
 export interface UserContent {command?:string|null;text:string;images:ImageAttachment[]}
 export interface Message {id:string;role:'user'|'assistant';content:string|UserContent|Block[];response_style?:'balanced'|'concise'|'tutor'|'mechanism';follow_ups?:string[];draft?:string}
 export interface Conversation {id:string;title:string;updated:string;pinned?:boolean;archived?:boolean;snippet?:string}
-export interface ChatEvent {type:'start'|'status'|'draft'|'block'|'done'|'error'|'finished';text?:string;conversation_id?:string;user_id?:string;message?:string;block?:Block;message_id?:string;follow_ups?:string[]}
+export interface ChatEvent {type:'start'|'status'|'draft'|'draft_delta'|'block'|'done'|'error'|'finished';text?:string;delta?:string;conversation_id?:string;user_id?:string;message?:string;block?:Block;message_id?:string;follow_ups?:string[]}
 export interface SavedDiagram {id:string;conversation_id:string;title:string;block:Block}
 export interface UserProfile{
   name:string;
@@ -31,9 +31,11 @@ export interface UserProfile{
 }
 export interface DictationState {state:'ready'|'missing'|'unavailable'|'downloading'|'checking'|'unpacking'|'error';percent?:number;received?:number;total?:number;message?:string}
 export interface EngineState {state:'ready'|'downloading'|'checking'|'unpacking'|'error';percent?:number;received?:number;total?:number;message?:string}
+export interface DeviceInfo {platform:string;arch:string;osRelease:string;totalMemGB:number;cpuCores:number;locale:string;timezone:string;recommendedLocalModel:string}
 export interface Bridge {
   platform?:string;
   appInfo?():Promise<import('./About').AppInformation>;
+  deviceInfo?():Promise<DeviceInfo>;
   credits?():Promise<{entries:import('./About').Credit[]}>;
   license?(id:string):Promise<string>;
   openCreditSource?(id:string):Promise<unknown>;
@@ -79,6 +81,7 @@ export interface Bridge {
   publikPlan?():Promise<{choice:'publik'|'own_key'|null}>;
   publikStatus?():Promise<{base_url:string;choice:'publik'|'own_key'|null;signed_in:boolean;used_percent:number|null;plan:string|null}>;
   publikUse?(use:boolean):Promise<ConfigState>;
+  onHistoryChanged?(listener:()=>void):()=>void;
   pickImage():Promise<ImageAttachment|null>;
   request(command:'loadModels',payload:{credential_slot?:'chat'|'vision';api_key?:string;provider?:'gemini'|'ollama'|'compatible'|'openai'|'anthropic';endpoint?:string;auth_mode?:'api_key'|'none'}):Promise<{models:{id:string;label:string;free_tier?:boolean}[]}>;
   request(command:'getConfig'):Promise<ConfigState>;

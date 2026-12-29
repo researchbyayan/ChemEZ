@@ -29,10 +29,12 @@ def test_context_and_isomer_requests_pass_to_model():
     assert formula_only_question('H2O')['smiles']=='O'
 
 def test_encoding_failure_does_not_prevent_drawing(monkeypatch):
-    import seq_encode.smiles
-    monkeypatch.setattr(seq_encode.smiles.smiles_coder,'fit',lambda *a,**k:(_ for _ in ()).throw(RuntimeError('unsupported')))
+    import sys
+    import chemez.chemistry as chemistry_mod
+    monkeypatch.setattr(chemistry_mod,'_encode_smiles',lambda *a,**k:(_ for _ in ()).throw(RuntimeError('unsupported')))
     result=molecule_result(Molecule(smiles='CCO'))
     assert result['svg'] and not result['encoding']['available']
+    assert 'seq_encode' not in sys.modules and 'tqdm' not in sys.modules
 
 def test_reaction_composes_reagents_and_products():
     block=ReactionBlock(type='reaction',reactants=[Molecule(smiles='CCO'),Molecule(smiles='CC(=O)O')],products=[Molecule(smiles='CCOC(C)=O'),Molecule(smiles='O')],reagents='H2SO4',conditions='Heat',caption='Esterification')
@@ -55,6 +57,10 @@ def test_text_equation_without_reaction_requests_repair():
     blocks,failed=prepare_answer(json.dumps({'blocks':[{'type':'markdown','text':r'Fusion: $\\ce{C6H5SO3Na + 2NaOH -> C6H5ONa + Na2SO3 + H2O}$'}]}))
     assert failed and blocks[-1]['type']=='error'
     assert 'reaction drawing' in blocks[-1]['text']
+
+def test_plain_prose_arrow_does_not_trigger_reaction_repair():
+    blocks,failed=prepare_answer(json.dumps({'blocks':[{'type':'markdown','text':'SN2 proceeds by backside attack → inversion of configuration in one step.'}]}))
+    assert not failed and len(blocks)==1 and blocks[0]['type']=='markdown'
 
 def test_benzenesulfonate_fusion_has_drawn_named_participants():
     block=ReactionBlock(type='reaction',reactants=[Molecule(smiles='[Na+].O=S(=O)([O-])c1ccccc1')],products=[Molecule(smiles='[Na+].[O-]c1ccccc1')],reagents='2 NaOH',conditions='Fusion, heat',caption='Alkali fusion')
@@ -406,3 +412,44 @@ def test_reaction_arrow_kinds():
     assert ReactionBlock(**base).arrow=='forward'
     assert ReactionBlock(**base,arrow='reversible').arrow=='equilibrium'
     assert ReactionBlock(**base,arrow='retrosynthesis').arrow=='retrosynthesis'
+
+
+def test_verify_or_complete_12_heavy_atom_miss_is_fast_and_valid_step_still_completes():
+    import time
+    from rdkit import Chem
+    from chemez.chemistry import verify_or_complete
+
+    # Valid 12-heavy-atom SN2 step completes accurately.
+    sn2_start = Chem.AddHs(Chem.MolFromSmiles('C1CCCCC1.CCCCBr.[OH-]'))
+    sn2_end = Chem.AddHs(Chem.MolFromSmiles('C1CCCCC1.CCCCO.[Br-]'))
+    arrows, changes, derived = verify_or_complete(sn2_start, sn2_end, [])
+    assert derived and len(arrows) == 2 and {c['action'] for c in changes} == {'FORM_BOND', 'BREAK_BOND'}
+
+    # 12-heavy-atom misses (both different formula and identical (Z, H) multiset) reject well under 50 ms CPU.
+    diff_start = Chem.AddHs(Chem.MolFromSmiles('CCCCCCCC(=O)OC.O'))
+    diff_end = Chem.AddHs(Chem.MolFromSmiles('CCCCCCCC(=O)OC.N'))
+    t0 = time.process_time()
+    with pytest.raises(ValueError):
+        verify_or_complete(diff_start, diff_end, [])
+    assert (time.process_time() - t0) * 1000 < 50
+
+    same_start = Chem.AddHs(Chem.MolFromSmiles('C1CCCCC1.CCCCBr.[OH-]'))
+    same_end = Chem.AddHs(Chem.MolFromSmiles('C1CCCC1.CCCCCO.[Br-]'))
+    t0 = time.process_time()
+    with pytest.raises(ValueError):
+        verify_or_complete(same_start, same_end, [])
+    assert (time.process_time() - t0) * 1000 < 50
+
+
+def test_one_to_one_reaction_does_not_call_molecule_result_twice(monkeypatch):
+    import chemez.chemistry as chemistry_mod
+    calls = []
+    real = chemistry_mod.molecule_result
+    def counting(spec):
+        calls.append(spec.smiles)
+        return real(spec)
+    monkeypatch.setattr(chemistry_mod, 'molecule_result', counting)
+    block = ReactionBlock(type='reaction', reactants=[Molecule(smiles='CCO')], products=[Molecule(smiles='CC=O')], reagents='PCC')
+    rendered = render_block(block)
+    assert rendered['type'] == 'reaction' and rendered['svg']
+    assert calls == ['CCO', 'CC=O']

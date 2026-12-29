@@ -36,15 +36,15 @@ RENEW_BEFORE = 150
 RECENT_CHATS = 60
 STUDY_TABLES = ('flashcards', 'quizzes', 'quiz_results', 'tutor_sessions')
 
-# A small server has room for one drawing process, shared by everyone; the others wait their turn.
-drawing = asyncio.Semaphore(1)
+# Bounded pool for concurrent RDKit depictions so one heavy diagram does not stall other visitors.
+drawing = asyncio.Semaphore(2)
 
 
 async def one_at_a_time(operation, payload, timeout=25):
     async with drawing:
         return await processing.process_chemistry(operation, payload, timeout=timeout)
 
-processing._WarmWorkers.LIMIT = 1
+processing._WarmWorkers.LIMIT = 2
 engine.process_chemistry = one_at_a_time
 
 
@@ -147,14 +147,33 @@ class Session:
         (await self.client.put('/config', json={'provider': 'compatible', 'endpoint': publik.base_url(), 'model': model, 'api_key': self.identity['key']})).raise_for_status()
 
     async def warm(self):
-        """Fetch recent chats in the background, so search and the diagram library cover them."""
+        """Fetch recent chats lazily in small bounded batches, yielding while active turns run."""
         try:
-            for chat in (await self.cloud.listing())[:RECENT_CHATS]:
-                if not self.cloud.store.exists(chat['id']):
-                    try:
-                        await self.cloud.hydrate(chat['id'])
-                    except HTTPException:
-                        pass
+            chats = (await self.cloud.listing())[:RECENT_CHATS]
+            missing = [chat['id'] for chat in chats if not self.cloud.store.exists(chat['id'])]
+            if not missing:
+                return
+            sem = asyncio.Semaphore(4)
+
+            async def hydrate_one(cid):
+                while self.app.state.busy:
+                    await asyncio.sleep(0.1)
+                async with sem:
+                    if not self.cloud.store.exists(cid):
+                        try:
+                            await self.cloud.hydrate(cid)
+                        except HTTPException:
+                            pass
+
+            # Hydrate in small waves of newest chats first so cold open stays responsive.
+            batch_size = 8
+            for start in range(0, len(missing), batch_size):
+                while self.app.state.busy:
+                    await asyncio.sleep(0.1)
+                wave = missing[start:start + batch_size]
+                await asyncio.gather(*(hydrate_one(cid) for cid in wave), return_exceptions=True)
+                if start + batch_size < len(missing):
+                    await asyncio.sleep(0.05)
         except Exception:
             pass  # chats still open one by one when they are chosen
 

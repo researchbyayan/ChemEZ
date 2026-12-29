@@ -1,9 +1,12 @@
 from .answer_policy import prose as clean_prose, references, condensed, move_references
 from . import stepwise
 from .performance import timer
+from .stream_prose import StreamProseExtractor
 import asyncio
+from contextlib import asynccontextmanager
 import json
 import secrets
+import sqlite3
 import re
 import os
 from typing import Literal
@@ -14,11 +17,11 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from .models import Block, ChatRequest, ProviderConfig, GeminiModelsRequest
 from .storage import Store, Credentials
-from .providers import Provider, ProviderError, SYSTEM
+from .providers import Provider, ProviderError, SYSTEM, close_shared_clients
 from .answer_format import decode_answer, readable_fallback,chemistry_markdown
 from .chemistry import render_block, expand_resonance, formula_only_question, enrich_names, structure_3d, analyse
 from .processing import process_chemistry, ProcessingError, prewarm
-from . import mechanisms, routes, nmr, autopick, drawing
+from . import nmr, autopick, drawing
 from .vision import interpret_images, VISION_SYSTEM
 from .styles import answer_system, style_issue, diagram_issue, split_command, COMMANDS, command_issue
 from .followups import suggest_followups, clean_next_question
@@ -29,7 +32,7 @@ block_adapter = TypeAdapter(Block)
 
 def missing_reaction_drawing(blocks):
     prose='\n'.join(block.get('text','') for block in blocks if isinstance(block,dict) and block.get('type')=='markdown' and isinstance(block.get('text'),str))
-    return bool(re.search(r'\\ce\{[^}]*?(?:->|=>|<=>)|\\(?:xrightarrow|rightarrow)\b|→',prose)) and not any(block.get('type') in {'reaction','mechanism','resonance'} for block in blocks)
+    return bool(re.search(r'\\ce\{[^}]*?(?:->|=>|<=>)|\\(?:xrightarrow|rightarrow)\b|\+[^.\n]{1,40}→|→[^.\n]{1,40}\+|(?<![A-Za-z])[A-Z][a-z]?(?:\d+[A-Za-z0-9()+-]*|[₂-₉]+[A-Za-z0-9()⁺⁻+-]*)\s*→\s*[A-Z]',prose)) and not any(block.get('type') in {'reaction','mechanism','resonance'} for block in blocks)
 
 class ConversationUpdate(BaseModel):
     title: str = Field(min_length=1, max_length=80)
@@ -103,6 +106,7 @@ def prepare_answer(text):
         try:
             if isinstance(item,dict) and item.get('type')=='mechanism' and item.get('name') and isinstance(item.get('reactants'),list):
                 # Built-in shortcut: ChemEZ draws the named mechanism from the reactants.
+                from . import mechanisms
                 item=mechanisms.build(item['name'],[r for r in item['reactants'] if isinstance(r,str)])
             # Preserve prose accidentally attached to an otherwise typed diagram.
             # This is a presentation normalization, not a chemistry correction.
@@ -122,10 +126,12 @@ def prepare_answer(text):
             try:
                 rendered=render_block(block)
             except ValueError:
-                if block.type=='mechanism' and (rebuilt:=mechanisms.recognise(item,data['blocks'])):
-                    # The model's panels could not be read: draw the named mechanism ChemEZ knows.
-                    result.append(render_block(block_adapter.validate_python(rebuilt)))
-                    continue
+                if block.type=='mechanism':
+                    from . import mechanisms
+                    if (rebuilt:=mechanisms.recognise(item,data['blocks'])):
+                        # The model's panels could not be read: draw the named mechanism ChemEZ knows.
+                        result.append(render_block(block_adapter.validate_python(rebuilt)))
+                        continue
                 if block.type!='resonance':
                     raise
                 rendered=None
@@ -148,6 +154,7 @@ def prepare_answer(text):
                 failed=True
                 result.append(error_block('Some resonance electron-flow arrows could not be verified. '+ '; '.join(c['limitation'] for c in rendered['contributors'] if c.get('limitation'))[:400]))
             if block.type=='mechanism' and any(step.get('svg') is None for step in rendered['steps']):
+                from . import mechanisms
                 rebuilt=mechanisms.recognise(item,data['blocks'])
                 replacement=render_block(block_adapter.validate_python(rebuilt)) if rebuilt else None
                 if replacement and all(step.get('svg') is not None for step in replacement['steps']):
@@ -229,7 +236,24 @@ def context_content(value):
     return value
 
 def create_app(directory: Path, token: str, credentials=None, provider_factory=Provider):
-    app = FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
+    background_tasks: set[asyncio.Task] = set()
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        warm_task = asyncio.create_task(asyncio.to_thread(prewarm))
+        background_tasks.add(warm_task)
+        warm_task.add_done_callback(background_tasks.discard)
+        try:
+            yield
+        finally:
+            pending = list(background_tasks)
+            for bg in pending:
+                bg.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
+            await close_shared_clients()
+
+    app = FastAPI(docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
     store, vault = Store(directory), credentials or Credentials(directory)
     settings_store = store
     cloud = None
@@ -260,9 +284,9 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
 
     lookup = Lookup(Cache(str(Path(directory)/'compounds.sqlite3')))
     app.state.store, app.state.vault, app.state.busy, app.state.cloud = store, vault, False, None
+    app.state.background_tasks = background_tasks
     key_reads={}
     chemistry_slots=asyncio.Semaphore(2)
-    prewarm()
 
     async def native_work(operation,payload,timeout=25,wait=5):
         try:
@@ -792,14 +816,18 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
                             described=nmr.facts(smiles_text)
                             if described:
                                 verified+=f'\nStructure facts for {smiles_text} from ChemEZ (reason from these; one ¹³C signal per carbon environment, ¹H integrations sum to the H count): '+described['text']+'\nFill in every ? of this table template (keep every row; add IR rows as needed) and return it as one markdown block after the molecule block:\n'+described['template']
-                    route=routes.find(question) if command=='synthesis' else None
-                    if route:
-                        verified+='\nVerified textbook route for this synthesis (draw each step as a reaction block): '+routes.describe(route)
+                    route = None
+                    if command=='synthesis':
+                        from . import routes
+                        route=routes.find(question)
+                        if route:
+                            verified+='\nVerified textbook route for this synthesis (draw each step as a reaction block): '+routes.describe(route)
                     notices=[]
-                    async def collect(msgs):
+                    async def collect(msgs, on_delta=None):
                         first_token=timer('provider.first_token')
                         complete=timer('provider.complete')
                         chunks,size = [],0
+                        extractor = StreamProseExtractor() if on_delta is not None else None
                         if command:
                             # Restate the command's contract beside the question itself; small models
                             # follow the user turn more reliably than the system prompt.
@@ -824,6 +852,14 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
                             if size > 200000:
                                 raise ProviderError('The answer exceeded the size limit. Try a narrower question.')
                             chunks.append(chunk)
+                            if extractor is not None:
+                                delta = extractor.feed(chunk)
+                                if delta:
+                                    on_delta(delta)
+                        if extractor is not None:
+                            tail = extractor.flush()
+                            if tail:
+                                on_delta(tail)
                         complete()
                         raw=''.join(chunks)
                         # Opt-in evaluation capture: only synthetic test prompts/answers.
@@ -847,11 +883,27 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
                     best=None;raws=[]
                     for attempt in range(1+MAX_REPAIRS):
                         yield event('status',message=f'Checking the drawings carefully (round {attempt} of {MAX_REPAIRS})…' if attempt else 'Generating your answer…')
-                        task = asyncio.create_task(collect(messages))
+                        live_queue = asyncio.Queue() if attempt == 0 else None
+                        task = asyncio.create_task(collect(messages, on_delta=live_queue.put_nowait if live_queue is not None else None))
                         waited_since = asyncio.get_running_loop().time()
                         next_update = waited_since + 15
                         while not task.done():
-                            await asyncio.wait({task}, timeout=0.25)
+                            if live_queue is not None:
+                                get_delta = asyncio.create_task(live_queue.get())
+                                done, _ = await asyncio.wait({task, get_delta}, timeout=0.25, return_when=asyncio.FIRST_COMPLETED)
+                                if get_delta in done:
+                                    delta = clean_prose(get_delta.result())
+                                    if delta:
+                                        yield event('draft_delta', delta=delta)
+                                    while not live_queue.empty():
+                                        more = clean_prose(live_queue.get_nowait())
+                                        if more:
+                                            yield event('draft_delta', delta=more)
+                                else:
+                                    get_delta.cancel()
+                                    await asyncio.gather(get_delta, return_exceptions=True)
+                            else:
+                                await asyncio.wait({task}, timeout=0.25)
                             while notices:
                                 yield event('status',message=notices.pop(0))
                             now = asyncio.get_running_loop().time()
@@ -861,6 +913,11 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
                             if await request.is_disconnected():
                                 task.cancel()
                                 return
+                        if live_queue is not None:
+                            while not live_queue.empty():
+                                more = clean_prose(live_queue.get_nowait())
+                                if more:
+                                    yield event('draft_delta', delta=more)
                         raw = await task
                         yield event('status',message='Validating structures and formatting…')
                         if stepwise.wanted(command,payload.text):
@@ -882,6 +939,7 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
                         if payload.response_style=='mechanism' and not command and not any(b['type'] in ('resonance','clarification') for b in blocks) and (failed or not any(b['type']=='mechanism' for b in blocks)):
                             # The model explained a pathway without drawing it, or drew it wrongly: when it is a
                             # family ChemEZ builds, draw it from the answer's own structures instead of asking again.
+                            from . import mechanisms
                             rebuilt=mechanisms.recognise({'steps':[]},blocks+[{'type':'markdown','text':question}])
                             if rebuilt:
                                 try:
@@ -1004,28 +1062,34 @@ def create_app(directory: Path, token: str, credentials=None, provider_factory=P
                 for block in blocks:
                     yield event('block',block=block)
                 yield event('done',message_id=mid,response_style=payload.response_style,follow_ups=follow_ups)
-                asked=store.questions(cid)
-                chat=next((c for c in store.conversations() if c['id']==cid),{})
+                app.state.busy = False
+                target_store = store
+                asked=target_store.questions(cid)
+                chat=next((c for c in target_store.conversations() if c['id']==cid),{})
                 old_title=chat.get('title','')
-                asked_texts=[(m['content'].get('text','') if isinstance(m['content'],dict) else str(m['content']))[:160] for m in store.messages(cid) if m['role']=='user']
+                asked_texts=[(m['content'].get('text','') if isinstance(m['content'],dict) else str(m['content']))[:160] for m in target_store.messages(cid) if m['role']=='user']
                 # Until the chat has a real topic name (it still shows the first question, or a generic
                 # name such as "Chemistry Chat"), try again after every question; then every 5 questions.
-                unnamed=not store.renamed(cid) and (cid in casual_titles or old_title.strip()==(asked_texts[0].strip()[:80] if asked_texts else '') or generic_title(old_title))
+                unnamed=not target_store.renamed(cid) and (cid in casual_titles or old_title.strip()==(asked_texts[0].strip()[:80] if asked_texts else '') or generic_title(old_title))
                 if decisions() and (asked==1 or unnamed or asked%5==0) and any(block['type']!='error' for block in blocks):
-                    try:
-                        prompt=('Name this chemistry chat in 2 or 3 words, Title Case, no quotes or punctuation, naming its chemistry topic (a compound, reaction or concept). If there is no chemistry topic yet (a greeting or small talk), reply CASUAL: followed by a 2 or 3 word Title Case name for what was said, such as CASUAL: Friendly Greeting. Cover the whole chat but lean toward the latest questions'
-                                +(f'; the current name is "{old_title}", so give a clearly different name that shows where the chat has moved' if asked>1 else '')+'.\n'
-                                +(f'Earlier questions:\n'+'\n'.join(asked_texts[:-5])[-1200:]+'\n' if len(asked_texts)>5 else '')
-                                +'Latest questions:\n'+'\n'.join(asked_texts[-5:]))
-                        reply=(await ask_plain(config,key,prompt) or '').strip()
-                        # A casual name is polished now but replaced once the chat has a chemistry topic.
-                        casual=bool(re.match(r'casual\s*:',reply,re.I))
-                        title=chat_title(re.sub(r'^casual\s*:\s*','',reply,flags=re.I))
-                        if title and (casual or not generic_title(title)):
-                            store.auto_title(cid,title)
-                            (casual_titles.add if casual else casual_titles.discard)(cid)
-                    except Exception:
-                        pass
+                    title_prompt=('Name this chemistry chat in 2 or 3 words, Title Case, no quotes or punctuation, naming its chemistry topic (a compound, reaction or concept). If there is no chemistry topic yet (a greeting or small talk), reply CASUAL: followed by a 2 or 3 word Title Case name for what was said, such as CASUAL: Friendly Greeting. Cover the whole chat but lean toward the latest questions'
+                            +(f'; the current name is "{old_title}", so give a clearly different name that shows where the chat has moved' if asked>1 else '')+'.\n'
+                            +(f'Earlier questions:\n'+'\n'.join(asked_texts[:-5])[-1200:]+'\n' if len(asked_texts)>5 else '')
+                            +'Latest questions:\n'+'\n'.join(asked_texts[-5:]))
+                    async def _auto_title_task():
+                        try:
+                            reply=(await ask_plain(config,key,title_prompt) or '').strip()
+                            # A casual name is polished now but replaced once the chat has a chemistry topic.
+                            casual=bool(re.match(r'casual\s*:',reply,re.I))
+                            title=chat_title(re.sub(r'^casual\s*:\s*','',reply,flags=re.I))
+                            if title and (casual or not generic_title(title)) and target_store is store and target_store.exists(cid):
+                                target_store.auto_title(cid,title)
+                                (casual_titles.add if casual else casual_titles.discard)(cid)
+                        except (asyncio.CancelledError, sqlite3.Error, Exception):
+                            pass
+                    bg_title = asyncio.create_task(_auto_title_task())
+                    background_tasks.add(bg_title)
+                    bg_title.add_done_callback(background_tasks.discard)
             except (ProviderError,ProcessingError) as exc:
                 block = error_block(str(exc))
                 mid = store.add(cid,'assistant',[block],response_style=payload.response_style)

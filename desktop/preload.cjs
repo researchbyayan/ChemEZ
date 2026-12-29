@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('chemez', {
   publikStatus: () => ipcRenderer.invoke('chemez:publik-status'),
   publikUse: (use) => ipcRenderer.invoke('chemez:publik-use', !!use),
   appInfo: () => ipcRenderer.invoke('chemez:app-info'),
+  deviceInfo: () => ipcRenderer.invoke('chemez:device-info'),
   credits: () => ipcRenderer.invoke('chemez:credits'),
   license: id => ipcRenderer.invoke('chemez:license',id),
   openCreditSource: id => ipcRenderer.invoke('chemez:credit-source',id),
@@ -53,6 +54,7 @@ contextBridge.exposeInMainWorld('chemez', {
     ipcRenderer.on('chemez:shell-action', listener);
     return () => ipcRenderer.removeListener('chemez:shell-action', listener);
   },
+  onHistoryChanged: listener => {const handler=()=>listener();ipcRenderer.on('chemez:history-changed',handler);return ()=>ipcRenderer.removeListener('chemez:history-changed',handler);},
   pickImage: () => ipcRenderer.invoke('chemez:pick-image'),
   saveImage: (payload) => ipcRenderer.invoke('chemez:save-image', payload),
   saveText: text => ipcRenderer.invoke('chemez:save-text', text),

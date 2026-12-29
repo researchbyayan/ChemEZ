@@ -1,6 +1,6 @@
 /* Chat layout: one reading column, a centered start composer, and quiet chrome. */
 :root{ font-size:14px;  }
-.sidebar{ width:260px; min-width:260px; padding:25px 12px 16px; background:rgb(10 14 12 / 32%); border-right:1px solid #ffffff08; }
+.sidebar{ width:260px; min-width:260px; padding:25px 12px 16px; background:linear-gradient(180deg,#0d1410,#090e0b); border-right:1px solid #ffffff08; }
 .brand{ padding:0 12px; gap:9px; font-size:21px; margin-bottom:24px; }
 .brand>.logo-symbol{ width:27px; height:30px; }
 :root .app-shell .new-chat,:root .app-shell .navigation-action,:root .app-shell .appearance-trigger{ justify-content:flex-start; width:100%; min-height:40px; padding:9px 12px; margin:0 0 2px; border:0!important; border-radius:9px; background:transparent!important; box-shadow:none!important; font-size:14px; color:#e2e7e4; }
@@ -41,7 +41,7 @@ main:has(.welcome) .conversation-scroll{ flex:0 1 auto; overflow:visible; }
 .welcome>p{ font-size:14px; line-height:1.6; color:#9eaaa3; }
 .composer-area{ width:100%; max-width:830px; padding:12px 28px 15px; }
 main:has(.welcome) .composer-area{ margin:0 auto 40px; padding-top:0; }
-.composer{ padding:18px 18px 12px; border-radius:26px; background:linear-gradient(145deg,#ffffff08,#ffffff03); border:1px solid #ffffff25; box-shadow:0 4px 18px #0002; backdrop-filter:blur(14px); }
+.composer{ padding:18px 18px 12px; border-radius:26px; background:linear-gradient(145deg,#ffffff08,#ffffff03); border:1px solid #ffffff25; box-shadow:0 4px 18px #0002; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
 .composer:focus-within{ border-color:#ffffff40; }
 .composer textarea{ font-size:16px; line-height:1.65; min-height:48px; color:#edf0ee; }
 .composer textarea::placeholder{ color:#a5aea8; }
@@ -163,7 +163,7 @@ button{ transition:color 120ms ease,background-color 120ms ease,border-color 120
 :root .app-shell .connection-tabs button[aria-selected=true],.connection-tabs button[aria-selected=true]{ background:#9be9b71f!important; color:#e3eee7; }
 .connection-tabs span{ font-size:10px; opacity:.6; margin-left:0; }
 /* Chat actions menu floats above the scrolling list and the sidebar footer. */
-.chat-menu.floating{ position:fixed; right:auto; top:auto; z-index:9000; width:190px; min-width:190px; backdrop-filter:blur(18px); }
+.chat-menu.floating{ position:fixed; right:auto; top:auto; z-index:9000; width:190px; min-width:190px; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
 
 /* Brand: the logo's bolt gradient is the single accent for the wordmark and hero. */
 :root{ --brand-1:#94ffc0; --brand-2:#65f5a2; --brand-3:#13a77e; --brand-gradient:linear-gradient(120deg,var(--brand-1) 0%,var(--brand-2) 48%,var(--brand-3) 100%); }
@@ -204,30 +204,17 @@ input,textarea,[contenteditable],.markdown,.user-text,.notice,.clarification p,.
 .preference-level button i{ font-size:9px; }
 
 /* ---------- Glass edges ---------- */
-/* Decorative light that vitrio's lenses refract at the composer and sidebar rims. */
+/* Static ambient emerald radial lighting behind the opaque chat layout (zero blur filters or rAF loops). */
 .glass-scene{ position:fixed; inset:0; z-index:1; pointer-events:none; overflow:hidden; }
-.glass-light{ position:absolute; border-radius:50%; filter:blur(36px); opacity:.9; }
-.glass-light.one{ width:46vw; height:46vw; left:-12vw; top:-18vw; background:radial-gradient(circle,#65f5a24d,transparent 70%); }
-.glass-light.two{ width:40vw; height:40vw; right:-10vw; bottom:-16vw; background:radial-gradient(circle,#13a77e47,transparent 70%); }
-.glass-light.three{ width:30vw; height:30vw; left:38vw; bottom:-8vw; background:radial-gradient(circle,#94ffc033,transparent 70%); }
-.glass-streaks{ position:absolute; inset:0; opacity:.45; background:repeating-linear-gradient(115deg,transparent 0 90px,#ffffff0d 90px 92px,transparent 92px 180px); }
-/* Lenses show only a feathered rim band (no hard inner line), so content stays crisp.
-   Only the app window's own edges refract; the composer is matte frosted glass. */
-.lqg-lens,.lqg-glass{ opacity:1!important; pointer-events:none!important; }
-.lqg-lens[data-surface=composer],.lqg-glass[data-surface=composer]{
-  -webkit-mask-image:linear-gradient(to right,#000 0 8px,transparent 30px calc(100% - 30px),#000 calc(100% - 8px)),linear-gradient(to bottom,#000 0 8px,transparent 30px calc(100% - 30px),#000 calc(100% - 8px));
-  mask-image:linear-gradient(to right,#000 0 8px,transparent 30px calc(100% - 30px),#000 calc(100% - 8px)),linear-gradient(to bottom,#000 0 8px,transparent 30px calc(100% - 30px),#000 calc(100% - 8px)); mask-composite:add; }
-.lqg-lens[data-surface=app-shell],.lqg-glass[data-surface=app-shell]{
-  -webkit-mask-image:linear-gradient(to right,#000 0 4px,transparent 22px calc(100% - 22px),#000 calc(100% - 4px)),linear-gradient(to bottom,#000 0 4px,transparent 22px calc(100% - 22px),#000 calc(100% - 4px));
-  mask-image:linear-gradient(to right,#000 0 4px,transparent 22px calc(100% - 22px),#000 calc(100% - 4px)),linear-gradient(to bottom,#000 0 4px,transparent 22px calc(100% - 22px),#000 calc(100% - 4px)); mask-composite:add; }
-/* Matte frosted composer: heavier blur, no refraction. */
-:root .app-shell .composer{ backdrop-filter:blur(28px) saturate(1.2); -webkit-backdrop-filter:blur(28px) saturate(1.2); }
-/* Inside a lens, the cloned light layer is brighter so the bending is visible at the rim. */
-.lqg-lens .glass-streaks{ opacity:1; background:repeating-linear-gradient(115deg,transparent 0 46px,#ffffff59 46px 49px,transparent 49px 92px,#9aefae40 92px 94px,transparent 94px 140px); }
-.lqg-lens .glass-light{ opacity:1; filter:blur(18px); }
+.glass-light{ position:absolute; border-radius:50%; opacity:.85; }
+.glass-light.one{ width:56vw; height:56vw; left:-16vw; top:-22vw; background:radial-gradient(circle,#65f5a229 0%,#65f5a20f 38%,transparent 70%); }
+.glass-light.two{ width:50vw; height:50vw; right:-14vw; bottom:-20vw; background:radial-gradient(circle,#13a77e26 0%,#13a77e0d 40%,transparent 70%); }
+.glass-light.three{ width:38vw; height:38vw; left:34vw; bottom:-12vw; background:radial-gradient(circle,#94ffc01a 0%,#94ffc008 42%,transparent 70%); }
+/* Matte frosted composer: modest fixed blur radius for 60fps compositing. */
+:root .app-shell .composer{ backdrop-filter:blur(12px) saturate(1.12); -webkit-backdrop-filter:blur(12px) saturate(1.12); }
 
-/* Specular glass rims on every glass surface: a bright top-left edge fading round the
-   border (light from 135°, matching vitrio), an inner bevel and a faint chromatic fringe. */
+/* Specular glass rims on glass surfaces: a bright top-left edge fading round the
+   border, an inner bevel and a faint chromatic fringe. */
 .composer,.settings,.utility-dialog,.structure-popover,.chat-menu,.appearance-panel,.reaction-card,.mechanism-step,.service-card,.level-option{ position:relative; }
 .composer::after,.settings::after,.utility-dialog::after,.structure-popover::after,.chat-menu::after,.appearance-panel::after{
   content:''; position:absolute; inset:0; border-radius:inherit; pointer-events:none; padding:1.5px;
@@ -248,8 +235,7 @@ input,textarea,[contenteditable],.markdown,.user-text,.notice,.clarification p,.
 :root[data-glass=off] .glass-scene{ display:none; }
 :root[data-glass=off] .composer::after,:root[data-glass=off] .settings::after,:root[data-glass=off] .utility-dialog::after,:root[data-glass=off] .structure-popover::after,:root[data-glass=off] .chat-menu::after,:root[data-glass=off] .appearance-panel::after{ display:none; }
 .preference-glass{ display:flex; align-items:center; justify-content:space-between; gap:10px; padding:0 0 12px; margin-bottom:12px; border-bottom:1px solid #ffffff12; font-size:12px; color:#c4d5ca; }
-/* Glass effects: a single On/Off switch (on by default, including with Reduce Transparency). */
-@media(prefers-reduced-transparency:reduce){ :root:not([data-glass=off]) .glass-scene { display:block; } :root:not([data-glass=off]) .composer::after,:root:not([data-glass=off]) .settings::after,:root:not([data-glass=off]) .utility-dialog::after,:root:not([data-glass=off]) .structure-popover::after,:root:not([data-glass=off]) .chat-menu::after,:root:not([data-glass=off]) .appearance-panel::after { opacity:1; } }
+/* Respect system Reduce Transparency: disable glass backdrop blur and ambient glow. */
 :root .app-shell .toggle-switch,.toggle-switch{ position:relative; display:inline-flex; align-items:center; gap:8px; width:auto; min-height:0; padding:3px 10px 3px 3px!important; border:1px solid #ffffff1f!important; border-radius:999px; background:#ffffff0a!important; box-shadow:none!important; color:#a9c0b2; font-size:11.5px; }
 .toggle-knob{ width:18px; height:18px; border-radius:50%; background:#8a9e91; transition:transform .16s,background .16s; }
 :root .app-shell .toggle-switch[aria-checked=true],.toggle-switch[aria-checked=true]{ padding:3px 3px 3px 10px!important; flex-direction:row-reverse; background:#65f5a224!important; border-color:#65f5a280!important; color:#e3eee7; }
@@ -280,9 +266,9 @@ input,textarea,[contenteditable],.markdown,.user-text,.notice,.clarification p,.
 .appearance-panel::after{ padding:1px!important; opacity:.75; }
 .preference-level button{ white-space:nowrap; }
 .preference-level>span,.preference-glass>span{ white-space:nowrap; }
-/* Glass surfaces blur what's behind them more as background opacity rises (8–32 px). */
-:root:not([data-glass=off]) .sidebar,:root:not([data-glass=off]) .composer,:root:not([data-glass=off]) .settings,:root:not([data-glass=off]) .utility-dialog,:root:not([data-glass=off]) .structure-popover,:root:not([data-glass=off]) .chat-menu{
-  -webkit-backdrop-filter:blur(var(--glass-blur,20px)) saturate(1.25)!important; backdrop-filter:blur(var(--glass-blur,20px)) saturate(1.25)!important; }
+/* Scope backdrop-filter strictly to small floating pills and the composer. */
+:root:not([data-glass=off]) .composer,:root:not([data-glass=off]) .structure-popover,:root:not([data-glass=off]) .chat-menu.floating{
+  -webkit-backdrop-filter:blur(12px) saturate(1.12)!important; backdrop-filter:blur(12px) saturate(1.12)!important; }
 .answer-status{ margin:4px 0 10px; font-size:13px; color:#a9c0b2; }
 .smiles-explorer-status::before,.structure-loading::before{ content:''; display:inline-block; width:12px; height:12px; margin-right:9px; vertical-align:-2px; border:1.5px solid #9aefae30; border-top-color:#9aefae; border-radius:50%; animation:loading-turn .9s linear infinite; }
 @keyframes loading-turn{ to { transform:rotate(360deg); } }
@@ -323,9 +309,6 @@ button:not(:disabled):active{ transform:scale(.97); }
 :root .app-shell .follow-up{ padding:7px 13px!important; border:1px solid #ffffff1f!important; border-radius:999px; background:#ffffff08!important; box-shadow:inset 0 1px 0 #ffffff12!important; color:#dfebe3; font-size:12.5px; line-height:1.35; text-align:left; transition:border-color .16s,background-color .16s,transform .18s var(--ease-out); }
 :root .app-shell .follow-up:hover{ border-color:#65f5a280!important; background:#65f5a214!important; transform:translateY(-1px); }
 @media(prefers-reduced-motion:reduce){ .follow-ups{ animation:none; } :root .app-shell .follow-up:hover{ transform:none; } }
-/* Light streaks only show inside the glass rims (the lens clones), not across the window. */
-.glass-scene .glass-streaks{ opacity:0; }
-.lqg-lens .glass-scene .glass-streaks{ opacity:1; }
 /* Hero word: a short settle-in on each change, then it stays still (no constant motion). */
 .hero-word-inner{ animation:hero-word-in .45s var(--ease-out) both!important; }
 @keyframes hero-word-in{ from { opacity:0; transform:translateY(.22em); } to { opacity:1; transform:none; } }
@@ -371,7 +354,7 @@ button:not(:disabled):active{ transform:scale(.97); }
 :root .app-shell .slash-menu .slash-command::after{ display:none!important; }
 :root .app-shell .slash-menu .slash-command b{ min-width:118px; font-weight:600; }
 :root .app-shell .slash-menu .slash-command:hover,:root .app-shell .slash-menu .slash-command:focus-visible{ background:#ffffff0d!important; }
-:root .app-shell .slash-menu{ background:#181a19!important; backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px); box-shadow:0 12px 40px #0008; }
+:root .app-shell .slash-menu{ background:#181a19!important; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); box-shadow:0 12px 40px #0008; }
 /* Settings window: section list on the left, the chosen section's settings on the right. */
 .settings-window{ width:min(680px,92vw); max-height:min(560px,88vh); }
 .settings-layout{ display:flex; gap:18px; min-height:340px; }
@@ -764,10 +747,9 @@ main:not(:has(.welcome)) .composer-area.composer-floating.composer-compact .comp
 
 .send-stack{position:static}
 
-/* Glass scrollbar thumb: blurred backdrop, light rim and a soft top sheen, like the app's other glass. */
-.chat-scrollbar-thumb{background:linear-gradient(180deg,#ffffff2e,#b8f2c914 45%,#b8f2c90a)!important;-webkit-backdrop-filter:blur(8px) saturate(1.4);backdrop-filter:blur(8px) saturate(1.4);border:1px solid #e6fff066;box-shadow:inset 0 1px 0 #ffffff59,inset 0 -1px 0 #0000004d,0 2px 8px #0006}
-.chat-scrollbar-track:hover .chat-scrollbar-thumb,.chat-scrollbar-thumb:active{background:linear-gradient(180deg,#ffffff40,#b8f2c922 45%,#b8f2c914)!important;border-color:#e6fff099}
-:root[data-glass=off] .chat-scrollbar-thumb{-webkit-backdrop-filter:none;backdrop-filter:none}
+/* Specular scrollbar thumb without backdrop-filter readbacks during scroll. */
+.chat-scrollbar-thumb{background:linear-gradient(180deg,#ffffff33,#b8f2c920 45%,#b8f2c912)!important;border:1px solid #e6fff066;box-shadow:inset 0 1px 0 #ffffff59,inset 0 -1px 0 #0000004d,0 2px 8px #0006}
+.chat-scrollbar-track:hover .chat-scrollbar-thumb,.chat-scrollbar-thumb:active{background:linear-gradient(180deg,#ffffff45,#b8f2c92b 45%,#b8f2c91c)!important;border-color:#e6fff099}
 
 /* References hover box: the same height, corner radius and fill as the reply/copy/retry buttons, no edge. */
 :root .app-shell .answer-actions .answer-references{height:32px;min-height:32px;padding:0 10px!important;border:0!important;border-radius:9px!important;display:inline-flex;align-items:center}
@@ -780,8 +762,8 @@ main:not(:has(.welcome)) .composer-area.composer-floating:not(.composer-compact)
 @keyframes composer-rise{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){main:not(:has(.welcome)) .composer-area.composer-floating .composer{transition:none;animation:none}}
 
-/* The chatbox is special: docked, it keeps its glass (blur and rim) even with glass effects turned off. */
-:root[data-glass=off] .composer-area:not(.composer-floating) .composer{-webkit-backdrop-filter:blur(var(--glass-blur,20px)) saturate(1.25)!important;backdrop-filter:blur(var(--glass-blur,20px)) saturate(1.25)!important}
+/* The chatbox is special: docked, it keeps its frosted pill rim even with glass effects turned off. */
+:root[data-glass=off] .composer-area:not(.composer-floating) .composer{-webkit-backdrop-filter:blur(12px) saturate(1.12)!important;backdrop-filter:blur(12px) saturate(1.12)!important}
 :root[data-glass=off] .composer-area:not(.composer-floating) .composer::after{display:block}
 /* With glass off the green backdrop scene is hidden, so the docked chatbox carries its own green tint. */
 :root[data-glass=off] .composer-area:not(.composer-floating) .composer{background:linear-gradient(125deg,#0a1f16e6,#0f3a26d9 60%,#145b3acc)!important}
@@ -1131,3 +1113,87 @@ main:has(.welcome) .composer-area:has(.slash-menu){z-index:20}
 .trial-note b{ font-weight:600; color:#cfe2d6; }
 :root .app-shell .trial-note button{ display:inline!important; min-height:0!important; padding:0!important; margin:0!important; background:none!important; border:0!important; box-shadow:none!important; color:#9aefae!important; font:inherit; font-weight:600; cursor:pointer; }
 :root .app-shell .trial-note button:hover{ text-decoration:underline; }
+
+/* Subtle web-only prompt to download the desktop app. */
+.desktop-promo{
+  position:fixed; right:18px; bottom:18px; z-index:60;
+  display:inline-flex; align-items:center; gap:9px;
+  padding:8px 10px 8px 13px; border-radius:999px;
+  background:rgba(16,24,19,.88); border:1px solid #65f5a233;
+  box-shadow:0 10px 28px #00000066,inset 0 1px #ffffff12;
+  backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+  font-size:12px; color:#d7e5dc; animation:rise .32s var(--ease-out) both;
+}
+.desktop-promo-icon{ color:#8be0a4; font-size:11px; flex-shrink:0; }
+.desktop-promo-text{ white-space:nowrap; }
+.desktop-promo-link{
+  padding:4px 10px; border-radius:999px;
+  background:#65f5a224; border:1px solid #65f5a255;
+  color:#b6f8cc; font-weight:600; text-decoration:none; white-space:nowrap;
+  transition:background-color .16s,border-color .16s;
+}
+.desktop-promo-link:hover{ background:#65f5a238; border-color:#65f5a288; color:#eafff0; }
+:root .app-shell .desktop-promo-close{
+  width:22px; height:22px; min-height:22px; padding:0!important; border:0!important;
+  border-radius:50%!important; background:transparent!important; box-shadow:none!important;
+  color:#8da395!important; font-size:11px; display:inline-flex; align-items:center; justify-content:center;
+}
+:root .app-shell .desktop-promo-close:hover{ background:#ffffff12!important; color:#eef5f0!important; }
+@media(max-width:720px){ .desktop-promo{ display:none; } }
+@media(prefers-reduced-motion:reduce){ .desktop-promo{ animation:none; } }
+.about-technical dl{ grid-template-columns:86px 1fr; }
+.about-diagnostics-note{ margin:8px 0 10px!important; font-size:11px!important; color:#86998d!important; }
+
+/* Pause backdrop-filter during active scroll for locked 60fps scrolling, restoring 200 ms after scroll settles. */
+:root.is-scrolling .app-shell .composer-area .composer,
+:root.is-scrolling .app-shell .composer-area:not(.composer-floating) .composer,
+:root.is-scrolling .app-shell .chat-menu.floating,
+:root.is-scrolling .app-shell .slash-menu,
+:root.is-scrolling .app-shell .toast,
+:root.is-scrolling .app-shell .desktop-promo,
+:root.is-scrolling body .structure-popover{
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
+}
+
+/* Solid dark fallbacks when system Reduce Transparency is enabled. */
+@media(prefers-reduced-transparency:reduce){
+  .glass-scene{ display:none!important; }
+  :root .app-shell .composer-area .composer,
+  :root[data-glass=off] .composer-area:not(.composer-floating) .composer,
+  :root .app-shell .chat-menu,
+  :root .app-shell .slash-menu,
+  :root .app-shell .toast,
+  :root .app-shell .desktop-promo,
+  :root body .structure-popover,
+  :root .app-shell main:has(.welcome) .topbar{
+    backdrop-filter:none!important;
+    -webkit-backdrop-filter:none!important;
+  }
+  :root .app-shell .composer-area .composer,
+  :root[data-glass=off] .app-shell .composer-area:not(.composer-floating):not(.composer-reply) .composer{ background:#0e1913!important; }
+  :root .app-shell .composer-area.composer-reply .composer{ background:#0d1d2d!important; }
+  :root .app-shell .chat-menu,
+  :root .app-shell .slash-menu,
+  :root body .structure-popover,
+  :root .app-shell .toast,
+  :root .app-shell .desktop-promo{ background:#101914!important; }
+}
+
+/* Surgical CSS containment for 60fps streaming and long-chat scroll smoothness. */
+.markdown > *{
+  contain:layout paint;
+  overflow-clip-margin:32px;
+}
+.markdown > .katex-display,
+.markdown > p:has(.katex-display){
+  contain:layout;
+}
+.markdown > table,
+.markdown > .markdown-table-scroll{
+  contain:none;
+}
+.message:not(:last-child){
+  content-visibility:auto;
+  contain-intrinsic-size:auto 240px;
+}

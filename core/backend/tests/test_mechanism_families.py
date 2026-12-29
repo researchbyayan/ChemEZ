@@ -41,12 +41,26 @@ def test_a_named_family_is_rebuilt_from_the_answers_own_structures():
 @pytest.mark.parametrize('raw,text,expected', [
     ('{"blocks":[],"visual":false}', 'Hi! How can I help?', False),
     ('{"blocks":[]}', 'I am doing well, thanks for asking.', False),
+    ('{"blocks":[]}', 'SN2 reactions proceed with inversion; compare HOMO and LUMO using NMR, IR, UV, and IUPAC rules.', False),
     ('{"blocks":[]}', 'Chloroform oxidises to COCl2 and HCl.', True),
     ('{"blocks":[]}', 'Water is $\\ce{H2O}$.', True),
     ('{"blocks":[],"visual":true}', 'Benzene is aromatic.', True),
 ])
 def test_the_drawing_step_runs_only_when_the_answer_calls_for_it(raw, text, expected):
     assert drawing.needed(raw, [{'type': 'markdown', 'text': text}]) is expected
+
+
+def test_drawing_step_skips_second_llm_roundtrip_when_valid_diagrams_already_exist():
+    valid_molecule = {'type': 'molecule', 'smiles': 'CCO', 'svg': '<svg/>'}
+    valid_reaction = {'type': 'reaction', 'svg': '<svg/>'}
+    valid_mechanism = {'type': 'mechanism', 'steps': [{'svg': '<svg/>'}]}
+    valid_resonance = {'type': 'resonance', 'contributors': [{'svg': '<svg/>', 'limitation': ''}]}
+    assert drawing.needed('{"blocks":[]}', [{'type': 'markdown', 'text': 'Ethanol is C2H6O.'}, valid_molecule]) is False
+    assert drawing.needed('{"blocks":[]}', [{'type': 'markdown', 'text': 'Oxidation gives ethanal.'}, valid_reaction]) is False
+    assert drawing.needed('{"blocks":[]}', [{'type': 'markdown', 'text': 'SN2 pathway.'}, valid_mechanism]) is False
+    assert drawing.needed('{"blocks":[]}', [{'type': 'markdown', 'text': 'Benzene has two contributors.'}, valid_resonance]) is False
+    # Narrowing a resonance series to its major contributor still runs.
+    assert drawing.needed('{"blocks":[]}', [{'type': 'markdown', 'text': 'The major contributor puts charge on oxygen.'}, valid_resonance]) is True
 
 
 def test_every_built_mechanism_names_its_family():

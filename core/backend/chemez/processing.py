@@ -62,6 +62,8 @@ def _run(operation, payload):
 def _serve(connection):
     """A warm worker: RDKit and the answer pipeline are imported once, then jobs run one at a time."""
     from . import app as _warm  # noqa: F401  (the slow imports happen here, before any job)
+    from rdkit import Chem as _rdkit_chem  # noqa: F401
+    from rdkit.Chem.Draw import rdMolDraw2D as _rdkit_draw  # noqa: F401
     while True:
         try:
             job = connection.recv()

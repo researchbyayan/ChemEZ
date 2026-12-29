@@ -74,23 +74,97 @@ def apply(blocks, drawn):
 
 
 
-# A chemical formula or charged species in the text: Cl2, H2O, NaCl, CO2, Fe3+, SO4^2-.
-FORMULA = re.compile(r'\b(?:[A-Z][a-z]?\d*){2,}\b|\b[A-Z][a-z]?\d+\b|\\ce\{|[A-Z][a-z]?\d*\s?\^?\d?[+-](?!\w)')
+# Common uppercase chemistry/technical acronyms and orbital/reaction labels that are NOT
+# chemical formulas to draw (otherwise plain conceptual prose triggers a wasted 2nd LLM call).
+_NON_FORMULA = frozenset({
+    'SN1', 'SN2', 'E1', 'E2', 'E1CB', 'SE2', 'SR1', 'SNAR',
+    'NMR', 'IR', 'UV', 'MS', 'GC', 'HPLC', 'TLC', 'XRD', 'DSC', 'TGA', 'SEM', 'TEM', 'AFM',
+    'HOMO', 'LUMO', 'SOMO', 'MO', 'AO', 'LCAO', 'VSEPR', 'VB', 'DFT', 'SCF', 'CCSD', 'MP2',
+    'IUPAC', 'CIP', 'SMILES', 'INCHI', 'MMFF', 'UFF', 'ETKDG', 'RDKIT',
+    'DNA', 'RNA', 'MRNA', 'TRNA', 'RRNA', 'ATP', 'ADP', 'AMP', 'NAD', 'NADH', 'FAD', 'FADH', 'GTP', 'GDP', 'PCR',
+    'STP', 'SATP', 'NTP', 'GHS', 'OSHA', 'EPA', 'FDA', 'WHO', 'NIST', 'ACS', 'RSC',
+    'PH', 'PKA', 'PKB', 'KSP', 'KA', 'KB', 'KW', 'KP', 'KC', 'EA', 'DG', 'DH', 'DS',
+    'OK', 'ID', 'AI', 'API', 'UI', 'UX', 'URL', 'HTTP', 'HTTPS', 'HTML', 'JSON', 'PDF', 'SVG', 'PNG', 'SQL', 'CPU', 'GPU', 'RAM',
+    'USA', 'UK', 'EU', 'LED', 'AC', 'DC', 'AM', 'PM', 'CHEMEZ', 'BIOEZ',
+})
+_ELEMENTS = frozenset({
+    'H', 'He', 'Li', 'Be', 'B', 'C', 'N', 'O', 'F', 'Ne', 'Na', 'Mg', 'Al', 'Si', 'P', 'S', 'Cl', 'Ar',
+    'K', 'Ca', 'Sc', 'Ti', 'V', 'Cr', 'Mn', 'Fe', 'Co', 'Ni', 'Cu', 'Zn', 'Ga', 'Ge', 'As', 'Se', 'Br', 'Kr',
+    'Rb', 'Sr', 'Y', 'Zr', 'Nb', 'Mo', 'Tc', 'Ru', 'Rh', 'Pd', 'Ag', 'Cd', 'In', 'Sn', 'Sb', 'Te', 'I', 'Xe',
+    'Cs', 'Ba', 'La', 'Ce', 'Pr', 'Nd', 'Pm', 'Sm', 'Eu', 'Gd', 'Tb', 'Dy', 'Ho', 'Er', 'Tm', 'Yb', 'Lu',
+    'Hf', 'Ta', 'W', 'Re', 'Os', 'Ir', 'Pt', 'Au', 'Hg', 'Tl', 'Pb', 'Bi', 'Po', 'At', 'Rn',
+    'Fr', 'Ra', 'Ac', 'Th', 'Pa', 'U', 'Np', 'Pu',
+})
+_ELEMENT_TOKEN = re.compile(r'([A-Z][a-z]?)(\d*)')
+_HOMONUCLEAR = frozenset({'H2', 'N2', 'O2', 'F2', 'Cl2', 'Br2', 'I2', 'O3', 'P4', 'S8'})
+# A chemical formula or charged species in prose: Cl2, H2O, NaCl, COCl2, HCl, Fe3+, SO4^2-, \ce{...}.
+FORMULA = re.compile(r'\\ce\{|\b(?:[A-Z][a-z]?\d*){2,}\b|\b[A-Z][a-z]?\d+\b|[A-Z][a-z]?\d*\s?\^?\d?[+-](?!\w)')
+_RESONANCE_NARROW = re.compile(r'\b(?:major|dominant|most\s+(?:stable|important|significant)|matters?\s+most|single\s+contributor)\b', re.I)
+
+
+def _has_formula(prose: str) -> bool:
+    for match in FORMULA.finditer(prose):
+        token = match.group(0)
+        if token == r'\ce{':
+            return True
+        if token[-1] in '+-':
+            head = _ELEMENT_TOKEN.match(token)
+            if head and head.group(1) in _ELEMENTS:
+                return True
+            continue
+        if token.upper() in _NON_FORMULA:
+            continue
+        parts = _ELEMENT_TOKEN.findall(token)
+        if not parts or ''.join(el + cnt for el, cnt in parts) != token:
+            continue
+        if not all(el in _ELEMENTS for el, _ in parts):
+            continue
+        if len(parts) == 1:
+            if token in _HOMONUCLEAR:
+                return True
+            continue
+        # Two or more valid element symbols: require either a digit (H2O, COCl2, CH4) or
+        # at least one two-letter element / standard binary formula (HCl, NaCl, NaOH, KOH, HBr, HI, HF, CO, NO).
+        if any(cnt for _, cnt in parts) or any(len(el) == 2 for el, _ in parts) or token in {'HF', 'HI', 'CO', 'NO', 'OH', 'CN', 'SH', 'NH', 'HCN', 'KOH', 'HNO'}:
+            return True
+    return False
+
+
+def _has_valid_diagram(block: dict) -> bool:
+    kind = block.get('type')
+    if kind in ('molecule', 'reaction', 'comparison'):
+        return bool(block.get('svg'))
+    if kind == 'mechanism':
+        steps = block.get('steps') or []
+        return bool(steps) and all(step.get('svg') for step in steps)
+    if kind == 'resonance':
+        contributors = block.get('contributors') or []
+        return bool(contributors) and all(c.get('svg') and not c.get('limitation') for c in contributors)
+    return False
 
 
 def needed(raw, blocks):
-    """Whether choosing a drawing is worth a model call for this answer.
+    """Whether choosing a drawing is worth a second model call for this answer.
 
-    The answer decides: the model's own "visual" flag when it gave one; otherwise the answer must
-    already hold a diagram or name a specific species (a formula or \\ce{} expression) in its text.
+    Skip the extra LLM round-trip when the answer already has valid drawn diagrams (except a
+    resonance series whose prose narrows to one major contributor) or when plain conceptual
+    prose neither sets visual=true nor names an unrendered chemical formula.
     """
-    if any(b.get('type') in DIAGRAMS for b in blocks):
-        return True
+    prose = ' '.join(b.get('text', '') for b in blocks if b.get('type') == 'markdown')
+    diagrams = [b for b in blocks if b.get('type') in DIAGRAMS]
+    if diagrams:
+        # Narrowing a resonance series down to its major contributor stays enabled.
+        if any(b.get('type') == 'resonance' for b in diagrams) and _RESONANCE_NARROW.search(prose):
+            return True
+        # Already has valid rendered diagrams (molecule, reaction, mechanism, resonance, comparison):
+        # no second LLM round-trip needed.
+        if all(_has_valid_diagram(b) for b in diagrams):
+            return False
+        return False
     try:
         flag = json.loads(raw).get('visual') if isinstance(raw, str) else None
     except (ValueError, AttributeError):
         flag = None
     if isinstance(flag, bool):
         return flag
-    prose = ' '.join(b.get('text', '') for b in blocks if b.get('type') == 'markdown')
-    return bool(FORMULA.search(prose))
+    return _has_formula(prose)

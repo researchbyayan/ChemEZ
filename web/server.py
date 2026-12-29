@@ -17,6 +17,8 @@ from urllib.parse import urlencode, urlparse
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from starlette.middleware.gzip import GZipMiddleware, GZipResponder
+from starlette.datastructures import Headers
 
 from . import accounts, publik
 from .seal import Seal
@@ -55,6 +57,31 @@ class Limiter:
             times.append(now)
 
 
+_STREAMING_TYPES = (b'application/x-ndjson', b'text/event-stream')
+
+
+class _StreamingSafeGZipResponder(GZipResponder):
+    """Skip gzip framing for streaming NDJSON/SSE responses so tokens flush immediately."""
+    async def send_with_gzip(self, message) -> None:
+        if message['type'] == 'http.response.start':
+            headers = Headers(raw=message.get('headers', []))
+            ctype = headers.get('content-type', '').lower().encode('latin-1')
+            if any(ctype.startswith(prefix) for prefix in _STREAMING_TYPES):
+                self.content_encoding_set = True
+        await super().send_with_gzip(message)
+
+
+class StreamingSafeGZipMiddleware(GZipMiddleware):
+    async def __call__(self, scope, receive, send):
+        if scope['type'] == 'http':
+            headers = Headers(scope=scope)
+            if 'gzip' in headers.get('Accept-Encoding', ''):
+                responder = _StreamingSafeGZipResponder(self.app, self.minimum_size, compresslevel=self.compresslevel)
+                await responder(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 def create_web_app(public_url: str, files: Path, secret: str, sessions: Sessions | None = None, auth_client=None, google_ready=True, trial: Trial | None = None) -> FastAPI:
     public_url = public_url.rstrip('/')
     origin = '{0.scheme}://{0.netloc}'.format(urlparse(public_url))
@@ -74,6 +101,7 @@ def create_web_app(public_url: str, files: Path, secret: str, sessions: Sessions
         await auth.aclose()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.add_middleware(StreamingSafeGZipMiddleware, minimum_size=1024)
     app.state.sessions = sessions
 
     def keep(response, name, value, days=COOKIE_DAYS, seconds=None):

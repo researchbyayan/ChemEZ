@@ -9,6 +9,33 @@ const webglAvailable=(()=>{try{const canvas=document.createElement('canvas');con
 // Same atom pattern XSMILES uses, so per-atom scores line up with its SMILES tokens.
 export const smilesAtomCount=(smiles:string)=>Array.from(smiles.matchAll(/(Cl?|Br?|[NOSPFIbcnosp*]|[[^]]+])/g)).length;
 
+let cachedRdkitWasm:Promise<ArrayBuffer>|null=null;
+function loadRdkitWasm(url:string):Promise<ArrayBuffer>{
+  if(!cachedRdkitWasm){
+    cachedRdkitWasm=(async()=>{
+      const resolved=new URL(url,document.baseURI).href;
+      // Electron loads packaged apps over file:// where fetch() rejects; XHR reads local assets cleanly.
+      if(resolved.startsWith('file:')){
+        return new Promise<ArrayBuffer>((resolve,reject)=>{
+          const xhr=new XMLHttpRequest();
+          xhr.open('GET',resolved,true);
+          xhr.responseType='arraybuffer';
+          xhr.onload=()=>{
+            if((xhr.status===200||xhr.status===0)&&xhr.response)resolve(xhr.response as ArrayBuffer);
+            else reject(new Error(`RDKit WASM load failed (${xhr.status})`));
+          };
+          xhr.onerror=()=>reject(new Error('RDKit WASM load failed'));
+          xhr.send();
+        });
+      }
+      const response=await fetch(resolved);
+      if(!response.ok)throw new Error(`RDKit WASM load failed (${response.status})`);
+      return response.arrayBuffer();
+    })().catch(error=>{cachedRdkitWasm=null;throw error;});
+  }
+  return cachedRdkitWasm;
+}
+
 // XSMILES and RDKit run in a sandboxed iframe (opaque origin, no app bridge) because RDKit
 // MinimalLib needs eval, which the app's own CSP rightly forbids.
 function SmilesView({molecule:m}:{molecule:Molecule}){
@@ -25,10 +52,11 @@ function SmilesView({molecule:m}:{molecule:Molecule}){
       if(data.type==='loaded'){
         try{
           const assets=await import('./xsmilesAssets');
+          const wasmBuffer=(await loadRdkitWasm(assets.wasmUrl)).slice(0);
           const scores=usable?charges:new Array(smilesAtomCount(m.smiles)).fill(0);
           const limit=Math.max(0.25,...scores.map(Math.abs));
           const setup={molecule:{string:m.smiles,method:{name:usable?'Gasteiger partial charge':'Structure',scores,attributes:{}},attributes:{}},gradientConfig:{palette:'PiYG_5',colorDomain:[-limit,0,limit],highlight:false,thresholds:[]},drawerType:'RDKitDrawer',width:540,height:300,hideBarChart:!usable,hideAttributesTable:true,showScoresOnStructure:false};
-          if(live)frame.current?.contentWindow?.postMessage({type:'render',rdkit:assets.rdkit,xsmiles:assets.xsmiles,wasm:assets.wasm,setup},'*');
+          if(live)frame.current?.contentWindow?.postMessage({type:'render',rdkit:assets.rdkit,xsmiles:assets.xsmiles,wasmBinary:wasmBuffer,setup},'*',[wasmBuffer]);
         }catch{if(live)setState('error');}
       }
       else if(data.type==='ready')setState('ready');

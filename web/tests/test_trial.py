@@ -154,3 +154,53 @@ def test_openrouter_key_and_nvidia_keys_are_all_used(tmp_path):
         (openrouter, 'nvidia/nemotron-3.5-super-vl:free', SHARED_KEY),
         (openrouter, 'google/gemma-4-31b-it:free', SHARED_KEY),
     ]
+
+
+def test_dead_model_cooldown_skips_permanent_failures():
+    seen = []
+
+    class FlakyProvider:
+        def __init__(self, config, key, transport=None):
+            self.config = config
+            self.key = key
+
+        async def stream(self, messages, system=None):
+            model = self.config['model']
+            seen.append(model)
+            if model == 'broken/model-404':
+                raise ProviderError('The model or endpoint was not found (404).')
+            yield 'Ok.'
+
+    trial = Trial(
+        {
+            'TRIAL_CHAT_1': 'https://integrate.api.nvidia.com/v1|broken/model-404|k1',
+            'TRIAL_CHAT_2': 'https://integrate.api.nvidia.com/v1|working/model|k2',
+            'TRIAL_USES': '5',
+            'TRIAL_DAILY_MAX': '50',
+        },
+        provider=FlakyProvider,
+    )
+    g1 = trial.guest('')
+    trial.begin(g1)
+    assert _collect(trial.stream(g1, [{'role': 'user', 'content': 'Hi'}], 'You are ChemEZ.')) == 'Ok.'
+    assert seen == ['broken/model-404', 'working/model']
+
+    # Second visitor should skip broken/model-404 immediately (0 wasted calls)
+    seen.clear()
+    g2 = trial.guest('')
+    trial.begin(g2)
+    assert _collect(trial.stream(g2, [{'role': 'user', 'content': 'Hi again'}], 'You are ChemEZ.')) == 'Ok.'
+    assert seen == ['working/model']
+
+
+def test_nvidia_live_fallbacks_prioritized_for_nvapi_keys():
+    trial = Trial(
+        {
+            'TRIAL_CHAT_1': 'https://integrate.api.nvidia.com/v1|nvidia/nemotron-3-ultra-550b-a55b|nvapi-fake-1',
+            'TRIAL_USES': '5',
+        },
+        provider=FakeTrialProvider,
+    )
+    ordered = trial._next_slots(pictures=False)
+    assert ordered[0][1] == 'nvidia/nemotron-3.5-lightning-30b-a3b'
+    assert ordered[0][2] == 'nvapi-fake-1'

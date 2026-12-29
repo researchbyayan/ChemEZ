@@ -5,9 +5,9 @@ const { randomBytes, createHash } = require('node:crypto');
 const http = require('node:http');
 const path = require('node:path');
 const fs = require('node:fs/promises');
+const readline = require('node:readline');
 const { resolveRoute, requestBody, signedOutStudy } = require('./protocol.cjs');
 const { watchBackdrop } = require('./backdrop.cjs');
-const {windowStyle} = require('./window-style.cjs');
 const publik = require('./publik.cjs');
 const {timer,timingReceiver}=require('./performance.cjs');
 let window, child, baseURL, activeRequest, backendReady, stopping = false;
@@ -38,26 +38,30 @@ function launchBackend(enginePath) {
       stdio:['ignore','pipe','pipe'], windowsHide:true
     });
     let ready = false;
-    const timeout = setTimeout(() => { service.kill(); reject(new Error('The chemistry backend did not start within 60 seconds.')); },60000);
-    let output = '';
-    service.stdout.on('data', chunk => {
-      output += chunk.toString();
-      let newline;
-      while ((newline = output.indexOf('\n')) !== -1) {
-        const line = output.slice(0,newline); output = output.slice(newline+1);
-        try {
-          const data = JSON.parse(line);
-          if (data.ready && Number.isInteger(data.port) && data.port > 0 && data.port < 65536) {
-            baseURL = `http://127.0.0.1:${data.port}`; ready = true; clearTimeout(timeout); spawned(); resolve();
-          }
-        } catch { /* Non-protocol output is ignored. */ }
-      }
+    const rl = readline.createInterface({ input: service.stdout, crlfDelay: Infinity });
+    const stopReading = () => { try { rl.close(); } catch {} };
+    const timeout = setTimeout(() => { stopReading(); service.kill(); reject(new Error('The chemistry backend did not start within 60 seconds.')); }, 60000);
+    rl.on('line', line => {
+      if (ready) return;
+      try {
+        const data = JSON.parse(line);
+        if (data.ready && Number.isInteger(data.port) && data.port > 0 && data.port < 65536) {
+          baseURL = `http://127.0.0.1:${data.port}`;
+          ready = true;
+          service.healthy = true;
+          clearTimeout(timeout);
+          stopReading();
+          spawned();
+          resolve(service);
+        }
+      } catch { /* Non-protocol output is ignored. */ }
     });
     // RDKit/encoder diagnostics go to stderr; do not forward user structures to logs.
     service.stderr.on('data', timingReceiver());
-    service.on('error', error => {clearTimeout(timeout); reject(error);});
+    service.on('error', error => { clearTimeout(timeout); stopReading(); reject(error); });
     service.on('exit', () => {
       clearTimeout(timeout);
+      stopReading();
       if (!ready) reject(new Error('The chemistry backend exited during startup. Run npm run setup.'));
       // A downloaded engine that never became healthy is handled by startBackend.
       else if (!stopping && (service.healthy || !engine.managed)) {
@@ -101,8 +105,12 @@ async function startBackend() {
 }
 async function startService(enginePath) {
   const healthy=timer('backend.health');
-  await launchBackend(enginePath);
-  const service=child;
+  const service=await launchBackend(enginePath);
+  if(service&&service.healthy&&service.exitCode===null&&service.signalCode===null){
+    healthy();
+    return;
+  }
+  // Fallback health probe if a service starts without confirming readiness over stdout.
   for(let attempt=0;attempt<100;attempt++){
     if(engine.managed&&(service.exitCode!==null||service.signalCode!==null))break;
     try{const response=await fetch(baseURL+'/health',{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(2000)});if(response.ok){service.healthy=true;healthy();return;}}catch{}
@@ -225,8 +233,10 @@ ipcMain.handle('chemez:chat', async (event,payload) => {
 // Links the app may open in the user's browser: email, and https on these sites only.
 const LINK_HOSTS = ['github.com','linkedin.com','www.linkedin.com','scholar.google.com','openrouter.ai','build.nvidia.com','aistudio.google.com','platform.openai.com','console.anthropic.com','pubchem.ncbi.nlm.nih.gov'];
 const releaseInfo=require('./release-info.cjs').createReleaseInfo({app,root});
+const { getDeviceInfo } = require('./device-info.cjs');
 const { limitPermissions } = require('./permissions.cjs');
 ipcMain.handle('chemez:app-info',event=>{trusted(event);return releaseInfo.appInfo();});
+ipcMain.handle('chemez:device-info',event=>{trusted(event);return getDeviceInfo();});
 ipcMain.handle('chemez:credits',event=>{trusted(event);return releaseInfo.credits();});
 ipcMain.handle('chemez:license',(event,id)=>{trusted(event);return releaseInfo.license(id);});
 ipcMain.handle('chemez:credit-source',async(event,id)=>{trusted(event);return shell.openExternal(await releaseInfo.source(id));});
@@ -368,12 +378,13 @@ function createWindow() {
   const area=screen.getPrimaryDisplay().workAreaSize;
   const stateFile=path.join(app.getPath('userData'),'window-state.json');
   const saved=readWindowState(stateFile,screen.getAllDisplays(),area);
-  // Select native acrylic only on supported Windows builds; older builds need alpha.
+  // Opaque theme-matched window shown cleanly on ready-to-show (avoids Intel-Mac WindowServer alpha blending overhead).
   window = new BrowserWindow({
     ...(saved.x!==undefined&&saved.y!==undefined?{x:saved.x,y:saved.y}:{}),
     width:saved.width,height:saved.height,minWidth:840,minHeight:620,
-    frame:process.platform==='darwin',...(process.platform==='darwin'?{titleBarStyle:'hidden',trafficLightPosition:{x:20,y:20}}:{}),
-    backgroundColor:'#00000000',...windowStyle(),title:'ChemEZ',
+    show:false,transparent:false,backgroundColor:'#0c120f',
+    frame:process.platform==='darwin',...(process.platform==='darwin'?{titleBarStyle:'hidden',trafficLightPosition:{x:20,y:20},zoomToPageWidth:false}:{}),
+    title:'ChemEZ',
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}
   });
   limitPermissions(window.webContents.session, window.webContents);
@@ -382,9 +393,18 @@ function createWindow() {
   window.webContents.on('did-finish-load', () => {
     if (window && !window.isDestroyed()) window.webContents.setZoomFactor(windowStateController.getZoom());
   });
-  if (saved.maximized) window.maximize();
-  if (process.platform === 'darwin') window.setVibrancy(nativeTheme.prefersReducedTransparency ? null : 'hud');
-  window.setBackgroundColor('#00000000');
+  let revealed = false;
+  const revealWindow = () => {
+    if (revealed || !window || window.isDestroyed()) return;
+    revealed = true;
+    clearTimeout(revealTimer);
+    if (saved.maximized) window.maximize();
+    window.show?.();
+  };
+  const revealTimer = setTimeout(revealWindow, 1500);
+  revealTimer.unref?.();
+  window.once?.('ready-to-show', revealWindow);
+  window.on?.('closed', () => clearTimeout(revealTimer));
   window.webContents.setWindowOpenHandler(() => ({action:'deny'}));
   watchBackdrop(window, value => {if (!window.isDestroyed()) window.webContents.send('chemez:backdrop', value);});
   let lastRendererRecovery=0;
@@ -835,16 +855,16 @@ else {
   app.on('second-instance',() => {if(window){window.restore();window.focus();}});
   app.whenReady().then(() => {
     nativeTheme.themeSource='dark';
-    // Paint the lightweight shell while Python warms up; IPC waits for health.
+    // Paint the lightweight shell immediately while Python, auth and cloud wiring run asynchronously.
     backendReady=startBackend();
     createWindow();
+    showApp();
     // Test harnesses (smoke suites with a throwaway profile) skip the gate; installed copies never set this.
     // Returning publik users are checked at start (their sign-in can lapse); everyone else meets the sign-in screen or restores their safeStorage session.
     const savedMethod=readAccount()?.method;
     const skipGate=process.env.CHEMEZ_TEST_SKIP_PUBLIK==='1'&&!process.env.PUBLIK_SELF_TEST;
-    // Without an engine yet, show the app now for its progress, and restore the session once the engine runs.
+    // Without an engine yet, wait for the engine before restoring the session; requests await startupGate.
     const engineReady=engine.state().state==='ready';
-    if(!engineReady)showApp();
     let gate=engineReady?Promise.resolve():backendReady;
     if(!skipGate&&savedMethod==='publik'){
       gate=gate.then(()=>publik.ensureSignedIn(publikUI)).then(async publikSession=>{
@@ -854,10 +874,12 @@ else {
       }).catch(()=>{});
     }else if(!skipGate&&(savedMethod==='google'||savedMethod==='email'))gate=gate.then(restoreSession);
     else gate=Promise.resolve();
-    // A profile saved from another computer is fetched before the first screen, so About you is not asked twice.
+    // Sync remote profile asynchronously behind the painted shell without blocking first paint.
     gate=gate.then(async()=>{if(accountSubject&&!readProfile())await pullProfileFromCloud();}).catch(()=>{});
     startupGate=gate;
-    gate.then(showApp);
+    gate.then(()=>{
+      if(accountSubject&&window&&!window.isDestroyed())window.webContents.send('chemez:history-changed');
+    });
     updater.start();
     appTray = createAppTray({
       Tray, Menu, nativeImage, root,
