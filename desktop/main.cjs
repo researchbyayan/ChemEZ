@@ -909,7 +909,7 @@ async function restoreSession(){
   }catch{sessionExpired=true;}
 }
 // Report a Bug: the page's button, the Help and Dock menus on Mac, and the taskbar and tray menus on Windows.
-if (process.platform === 'win32') app.setAppUserModelId('org.chemez.desktop');
+if (process.platform === 'win32' && typeof app.setAppUserModelId === 'function') app.setAppUserModelId('org.chemez.desktop');
 setupReport({
   slug: publik.APP_SLUG, app: 'ChemEZ', url: `${new URL(publik.DEFAULT_BASE_URL).origin}/api/report`,
   // Only someone signed in with Publik has their key sent along, so Publik can answer them.
@@ -956,7 +956,7 @@ else {
       onQuit: () => app.quit(),
     });
     try { globalShortcut.register('CommandOrControl+Shift+Space', () => focusApp('quick-ask')); } catch {}
-    backendReady.catch(error=>{dialog.showErrorBox('ChemEZ could not start',error.message);app.quit();});
+    backendReady.catch(error=>{if(!stopping){dialog.showErrorBox('ChemEZ could not start',error.message);app.quit();}});
     app.on('activate',()=>{if(BrowserWindow.getAllWindows().length===0){createWindow();loadApp();}});
   }).catch(error=>{dialog.showErrorBox('ChemEZ could not start',error.message);app.quit();});
   app.on('will-quit',() => {try{globalShortcut.unregisterAll();}catch{}});

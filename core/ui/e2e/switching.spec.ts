@@ -516,6 +516,7 @@ test('floating reply pill opens when hovering its visible position',async({page}
   await mockChats(page);await page.addInitScript(()=>localStorage.setItem('chemez-composer-docked','off'));
   await page.goto('/');await history(page).getByTitle('Ethanol polarity',{exact:true}).click();
   await page.getByRole('button',{name:'Reply to this answer',exact:true}).click();
+  await expect(page.getByRole('textbox').first()).toBeFocused();
   await page.mouse.click(280,100);await page.mouse.move(280,90);
   const area=page.locator('.composer-area');
   await expect(area).toHaveClass(/composer-compact/);
