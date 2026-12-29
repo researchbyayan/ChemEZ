@@ -600,7 +600,6 @@ export default function App(){
   const [pendingConfig,setPendingConfig]=useState<ConfigState|undefined>(undefined);
   const [trialLeft,setTrialLeft]=useState<number|null>(null);
   const trialLeftRef=useRef<number|null>(null);trialLeftRef.current=trialLeft;
-  const [completedAnswers,setCompletedAnswers]=useState(0);
   const [serverWaking,setServerWaking]=useState(false);
   const configRef=useRef(config);
   configRef.current=config;
@@ -690,9 +689,7 @@ export default function App(){
         streamStore.clear();
         const showing=viewingRun(),completedId=run.current?.cid??null;
         const alreadyCommitted=!!(run.current?.receivedBlock&&run.current?.receivedDone);
-        const hadAnswer=!!run.current?.messages.some(m=>m.role==='assistant'&&Array.isArray(m.content)&&m.content.some(b=>b.type!=='error'));
         run.current=null;setRunCid(null);
-        if(hadAnswer)setCompletedAnswers(count=>count+1);
         if(!submissionStarted.current&&submission.current&&activity.current===runActivity.current){const draft=submission.current;composerHandle.current?.restoreIfEmpty(draft.text,draft.images);setMessages(items=>items.filter(message=>!message.id.startsWith('pending-')));}
         submission.current=null;
         setBusy(false);setStatus('');
@@ -881,6 +878,7 @@ export default function App(){
             <button className="window-close" aria-label="Close window" title="Close" onClick={()=>void window.chemez.windowAction('close')}><i className="fas fa-times" aria-hidden="true"/></button>
           </div>}
         </header>
+        <DesktopPromo show={onWeb&&!signIn&&!aboutYouOpen&&!settings&&!appearance&&!accountOpen&&!levelOpen}/>
         <div ref={scroll} className="conversation-scroll">
           {messages.length===0?<section className="welcome">
             <div className="hero-mark"><Logo/></div>
@@ -971,7 +969,6 @@ export default function App(){
       <EngineSetup onReady={()=>loadStartup(true)}/>
       <DictationSetup open={dictationOpen} onOpenChange={setDictationOpen} onNotice={dictationNotice}/>
       {onWeb&&serverWaking&&<div className="toast server-waking" role="status"><i className="fas fa-circle-notch fa-spin" aria-hidden="true"/><span>Waking up the server…</span></div>}
-      <DesktopPromo show={onWeb&&completedAnswers>=1&&!signIn&&!aboutYouOpen&&!settings&&!appearance&&!accountOpen}/>
       {toast&&<div className="toast" role="status"><span>{toast.text}</span>{toast.undo&&<button onClick={()=>{toast.undo?.();setToast(null);}}>Undo</button>}<button aria-label="Dismiss notification" onClick={()=>setToast(null)}><i className="fas fa-times" aria-hidden="true"/></button></div>}
     </div>
   </>;

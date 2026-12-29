@@ -1114,9 +1114,9 @@ main:has(.welcome) .composer-area:has(.slash-menu){z-index:20}
 :root .app-shell .trial-note button{ display:inline!important; min-height:0!important; padding:0!important; margin:0!important; background:none!important; border:0!important; box-shadow:none!important; color:#9aefae!important; font:inherit; font-weight:600; cursor:pointer; }
 :root .app-shell .trial-note button:hover{ text-decoration:underline; }
 
-/* Subtle web-only prompt to download the desktop app. */
+/* Subtle web-only prompt to download the desktop app, centered inside main below the top bar. */
 .desktop-promo{
-  position:fixed; right:18px; bottom:18px; z-index:60;
+  position:absolute; top:82px; left:0; right:0; margin-inline:auto; width:fit-content; max-width:calc(100% - 32px); z-index:9;
   display:inline-flex; align-items:center; gap:9px;
   padding:8px 10px 8px 13px; border-radius:999px;
   background:rgba(16,24,19,.88); border:1px solid #65f5a233;
@@ -1124,6 +1124,8 @@ main:has(.welcome) .composer-area:has(.slash-menu){z-index:20}
   backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
   font-size:12px; color:#d7e5dc; animation:rise .32s var(--ease-out) both;
 }
+main:has(.welcome):has(.desktop-promo) .welcome{ padding-top:64px; }
+main:has(.desktop-promo) .messages{ padding-top:70px; }
 .desktop-promo-icon{ color:#8be0a4; font-size:11px; flex-shrink:0; }
 .desktop-promo-text{ white-space:nowrap; }
 .desktop-promo-link{
