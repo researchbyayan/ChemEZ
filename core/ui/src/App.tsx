@@ -48,7 +48,7 @@ type StudyTab='practice'|'guide'|'progress';
 type Study={open:boolean;tab:StudyTab;mode:'review'|'generate';topic:string;section:'flashcards'|'quizzes'|'naming';launchKey:number};
 type AnswerStyle='balanced'|'concise'|'mechanism';
 const STARTING_CONFIG:ConfigState={config:null,has_key:false,warning:''};
-const TRIAL_OVER='You have used your free questions. Sign in and connect your own AI service to keep going.';
+const TRIAL_OVER='You have used today’s free questions. Sign in and connect your own AI service, or come back tomorrow.';
 const DRAFT_SAVE_DEBOUNCE_MS=250;
 
 // The browser version (src/web) has no window, dictation or updates of its own.
@@ -432,7 +432,7 @@ const ChatComposer=memo(function ChatComposer({
         <span className="send-stack">{!onWeb&&<button className={'voice-circle-btn'+(voiceState==='recording'?' recording':'')} type="button" disabled={busy||voiceState==='transcribing'} onClick={()=>void toggleVoice()} aria-label={voiceState==='recording'?'Stop recording':voiceState==='transcribing'?'Transcribing…':'Voice dictation'} aria-pressed={voiceState==='recording'} title="Offline voice dictation (Whisper tiny.en)"><i className={voiceState==='recording'?'fas fa-stop':voiceState==='transcribing'?'fas fa-circle-notch fa-spin':'fas fa-microphone'} aria-hidden="true"/></button>}{busy&&!here?<button className="send-button" type="button" disabled title="Another chat is still answering. You can send when it finishes." aria-label="Send question (waiting for the other chat)"><i className="fas fa-arrow-up" aria-hidden="true"/></button>:busy?<button className="send-button stop" type="button" onClick={()=>void window.chemez.cancel()} aria-label="Stop generation"><i className="fas fa-stop" aria-hidden="true"/></button>:<button className="send-button" type="submit" disabled={!input.trim()&&!images.length} aria-label="Send question"><i className="fas fa-arrow-up" aria-hidden="true"/></button>}</span>
       </div>
     </form>
-    <div className="composer-caption"><span title={config.config?.model}>{config.config?.model||'Choose a model to begin'}</span>{trialLeft===null?<span>AI chemistry can be wrong. Check important details.</span>:<span className="trial-note"><b>{trialLeft?`${trialLeft} Free Question${trialLeft===1?'':'s'} Left`:'No Free Questions Left'}</b> · <button type="button" onClick={()=>onOpenSignIn(trialLeft?undefined:TRIAL_OVER)}>Sign In</button> · Do not include personal information. AI can be wrong.</span>}</div>
+    <div className="composer-caption"><span title={config.config?.model}>{config.config?.model||'Choose a model to begin'}</span>{trialLeft===null?<span>AI chemistry can be wrong. Check important details.</span>:<span className="trial-note"><b>{trialLeft?`${trialLeft} Free Question${trialLeft===1?'':'s'} Left Today`:'No Free Questions Left Today'}</b> · <button type="button" onClick={()=>onOpenSignIn(trialLeft?undefined:TRIAL_OVER)}>Sign In</button> · Do not include personal information. AI can be wrong.</span>}</div>
   </div>;
 });
 
@@ -615,7 +615,7 @@ export default function App(){
       if(account.name)setAboutYouName(account.name);
     }).catch(()=>{});
   };
-  useEffect(()=>{let active=true;const wakeTimer=onWeb?window.setTimeout(()=>{if(active)setServerWaking(true);},2500):0;void window.chemez.account?.().then(account=>{if(!active)return;clearTimeout(wakeTimer);setServerWaking(false);setGoogleReady(account.google_ready);setAccountMethod(account.method);switchFolders(account.account_key);setAccountEmail(account.email);if(account.name)setAboutYouName(account.name);if(!account.method){const problem=account.problem?account.problem:account.offline?'ChemEZ needs internet to sign in. Check your connection and try again.':account.expired?'Your session expired. Please sign in again.':undefined;setTrialLeft(account.trial?.left??null);if(!account.trial||problem||account.trial.left===0)setSignIn({googleReady:account.google_ready,error:problem||(account.trial?.left===0?TRIAL_OVER:undefined),canClose:!!account.trial});}else{setTrialLeft(null);if(account.problem)setToast({text:account.problem});void window.chemez.getProfile?.().then(p=>{if(active)setAccountProfile(p);}).catch(()=>{});if(account.profile_complete===false&&account.method!=='test'){setAboutYouDismissible(false);setAboutYouOpen(true);}}},()=>{if(!active)return;clearTimeout(wakeTimer);setServerWaking(false);setSignIn({googleReady:false,error:'Your sign-in could not be checked. Try signing in again.'});});return()=>{active=false;clearTimeout(wakeTimer);};},[]);
+  useEffect(()=>{let active=true;const wakeTimer=onWeb?window.setTimeout(()=>{if(active)setServerWaking(true);},2500):0;void window.chemez.account?.().then(account=>{if(!active)return;clearTimeout(wakeTimer);setServerWaking(false);setGoogleReady(account.google_ready);setAccountMethod(account.method);switchFolders(account.account_key);setAccountEmail(account.email);if(account.name)setAboutYouName(account.name);if(!account.method){const problem=account.problem?account.problem:account.offline?'ChemEZ needs internet to sign in. Check your connection and try again.':account.expired?'Your session expired. Please sign in again.':undefined;setTrialLeft(account.trial?.left??null);if(!account.trial||problem)setSignIn({googleReady:account.google_ready,error:problem,canClose:!!account.trial});}else{setTrialLeft(null);if(account.problem)setToast({text:account.problem});void window.chemez.getProfile?.().then(p=>{if(active)setAccountProfile(p);}).catch(()=>{});if(account.profile_complete===false&&account.method!=='test'){setAboutYouDismissible(false);setAboutYouOpen(true);}}},()=>{if(!active)return;clearTimeout(wakeTimer);setServerWaking(false);setSignIn({googleReady:false,error:'Your sign-in could not be checked. Try signing in again.'});});return()=>{active=false;clearTimeout(wakeTimer);};},[]);
   // The sign-in dialog stays up until the profile is known, so nothing can be used before About you and its consent.
   const signedIn=async(state?:ConfigState)=>{
     setTrialLeft(null);
@@ -628,12 +628,12 @@ export default function App(){
     if(!profile){setPendingConfig(state);setAboutYouDismissible(false);setAboutYouOpen(true);return;}
     setAboutYouName(profile.name);setLevel(profile.level);saveLevel(profile.level);setLevelOpen(false);if(!(state?.ready??state?.has_key))setSettings(true);
   };
-  const signedOut=(message?:string)=>{composerHandle.current?.clearAllDrafts();newChat();setConversations([]);setSettings(false);setLibrary(false);setSessionExpired(false);setAccountOpen(false);setAboutYouOpen(false);setAccountMethod(null);switchFolders('');setAccountEmail(undefined);setAccountProfile(null);setAboutYouName('');setTrialLeft(null);setSignIn({googleReady,error:message});void window.chemez.account?.().then(account=>{if(!account.trial)return;setTrialLeft(account.trial.left);if(!message){setSignIn(null);void refresh().catch(e=>setError(errorMessage(e)));}}).catch(()=>{});};
+  const signedOut=(message?:string)=>{composerHandle.current?.clearAllDrafts();newChat();setConversations([]);setSettings(false);setLibrary(false);setSessionExpired(false);setAccountOpen(false);setAboutYouOpen(false);setAccountMethod(null);switchFolders('');setAccountEmail(undefined);setAccountProfile(null);setAboutYouName('');setTrialLeft(null);setSignIn({googleReady,error:message});void window.chemez.account?.().then(account=>{if(!account.trial)return;setTrialLeft(account.trial.left);if(!message){setSignIn(null);void refresh().catch(e=>setError(errorMessage(e)));void window.chemez.request('getConfig').then(setConfig).catch(()=>{});}}).catch(()=>{});};
   const aboutYouDone=(profile:UserProfile)=>{setAccountProfile(profile);setAboutYouName(profile.name);setLevel(profile.level);saveLevel(profile.level);setLevelOpen(false);setAboutYouOpen(false);const wasEditing=aboutYouDismissible;setAboutYouDismissible(false);if(wasEditing)return;void refresh().catch(()=>{});const next=pendingConfig??config;setPendingConfig(undefined);if(!(next?.ready??next?.has_key))setSettings(true);};
   const setupPending=useRef(false);
   const chooseLevel=(value:Level)=>{if(level===null)setupPending.current=true;setLevel(value);saveLevel(value);setLevelOpen(false);};
-  // After the first level choice, open the service setup, but only once it is known that none is connected.
-  useEffect(()=>{if(!setupPending.current||config===STARTING_CONFIG)return;setupPending.current=false;if(!(config.ready??config.has_key))setSettings(true);},[config,level]);
+  // After the first level choice, open the service setup, but only once it is known that none is connected (never for a signed-out trial guest).
+  useEffect(()=>{if(!setupPending.current||config===STARTING_CONFIG)return;setupPending.current=false;if(trialLeftRef.current===null&&!(config.ready??config.has_key))setSettings(true);},[config,level]);
   const showingWelcome=messages.length===0;
   useEffect(()=>{visitedPage(signIn?'Sign In':settings?'Model & API':appearance?'Settings':library?'Structure Library':study.open?'Study':showingWelcome?'Home':'Chat');},[signIn,settings,appearance,library,study.open,showingWelcome]);
   useEffect(()=>{document.documentElement.style.setProperty('--glass-opacity',String(glass/100));document.documentElement.style.setProperty('--glass-blur',`${Math.round(8+(glass-50)*0.48)}px`);localStorage.setItem('chemez-glass',String(glass));},[glass]);
@@ -744,7 +744,11 @@ export default function App(){
     if(selected)text=selected+' '+text.trim().replace(/^\/\w+\s*/,'');
     if(attached.length&&currentConfig.image_support==='unsupported'){setError('This model accepts text only. Add an Image reader or choose a vision-capable chat model in Model & API. Your attachments are still here.');return false;}
     if(trialLeftRef.current===0){setSignIn({googleReady:googleReadyRef.current,canClose:true,error:TRIAL_OVER});return false;}
-    if(!(currentConfig.ready??currentConfig.has_key)||!currentConfig.config){setSettings(true);return false;}
+    if(!(currentConfig.ready??currentConfig.has_key)||!currentConfig.config){
+      if(trialLeftRef.current!==null)setSignIn({googleReady:googleReadyRef.current,canClose:true});
+      else setSettings(true);
+      return false;
+    }
     activity.current++;
     runActivity.current=activity.current;setRunCid(cidRef.current);
     setBusy(true);setError('');setStatus('Preparing your answer…');follows.current=false;answerAnchor.current=true;
@@ -791,7 +795,13 @@ export default function App(){
   const choose=useCallback((text:string)=>{composerHandle.current?.setText(text,true);},[]);
   const replyTo=useCallback((message:Message)=>{const text=message.role==='user'?userContent(message).text:answerText(message.content as Block[]);setReplyTarget({id:message.id,text:text.slice(0,1200)});composerHandle.current?.expandAndFocus();},[]);
   const onPreview=useCallback((image:ImageAttachment)=>{setPreview(image);setZoom(100);},[]);
-  const onOpenSettings=useCallback(()=>setSettings(true),[]);
+  const onOpenSettings=useCallback(()=>{
+    if(trialLeftRef.current!==null){
+      setSignIn({googleReady:googleReadyRef.current,canClose:true,error:trialLeftRef.current===0?TRIAL_OVER:undefined});
+      return;
+    }
+    setSettings(true);
+  },[]);
   const onPublikOwnKey=useCallback(()=>setSignIn({googleReady:googleReadyRef.current,canClose:true,error:'To use your own key, sign in with Google or email.'}),[]);
   const onOpenSignIn=useCallback((err?:string)=>setSignIn({googleReady:googleReadyRef.current,canClose:true,error:err}),[]);
   const onOpenDictation=useCallback(()=>setDictationOpen(true),[]);
@@ -860,7 +870,7 @@ export default function App(){
           <button className="mobile-search icon-action" aria-label="Find a chat" onClick={()=>setSearchOpen(true)}><i className="fas fa-search" aria-hidden="true"/></button>
           {cid&&messages.length>0&&<button className="export-chat study-from-chat" aria-label="Make flashcards from this chat" title="Make flashcards or a quiz from this chat" disabled={busy} onClick={()=>openStudy('practice',{mode:'generate'})}><i className="fas fa-layer-group" aria-hidden="true"/><span>Study this chat</span></button>}
           {messages.length>0&&<button className="export-chat" aria-label="Export conversation" title="Export conversation as Markdown" disabled={busy} onClick={()=>void exportChat()}><i className="fas fa-file-export" aria-hidden="true"/></button>}
-          <button className="settings-trigger" aria-label="Model settings" title={config.config?`${config.config.model} · Manage model and API`:'Connect your API'} disabled={busy} onClick={()=>setSettings(true)}>
+          <button className="settings-trigger" aria-label="Model settings" title={config.config?`${config.config.model} · Manage model and API`:'Connect your API'} disabled={busy} onClick={onOpenSettings}>
             <span>{config.config?.model.split('/').pop()||'Choose a model'}</span>
             <i className="fas fa-chevron-down" aria-hidden="true"/>
           </button>
@@ -922,17 +932,17 @@ export default function App(){
           showJumpRef={showJumpRef}
           onSend={send}
         />
-        {showingWelcome&&<HomeStart needsService={config!==STARTING_CONFIG&&!(config.ready??config.has_key)} paused={study.open||settings||appearance||!!signIn} onConnect={()=>setSettings(true)} onStudy={(tab,section='flashcards')=>openStudy(tab,{section})}/>}
+        {showingWelcome&&<HomeStart needsService={config!==STARTING_CONFIG&&!(config.ready??config.has_key)} paused={study.open||settings||appearance||!!signIn} onConnect={onOpenSettings} onStudy={(tab,section='flashcards')=>openStudy(tab,{section})}/>}
       </main>
       {library&&<Suspense fallback={null}><StructureLibrary onClose={()=>setLibrary(false)} onOpen={id=>{void open(id);if(window.innerWidth<1200)setLibrary(false);}} onUse={text=>{choose(text);if(window.innerWidth<1200)setLibrary(false);}} busy={busy} revision={`${busy}-${messages.length}-${conversations.map(chat=>chat.id+chat.updated).join(',')}`}/></Suspense>}
-      {study.open&&<Suspense fallback={null}><StudyWindow tab={study.tab} onTab={tab=>setStudy(current=>({...current,tab,mode:'review',topic:''}))} mode={study.mode} topic={study.topic} section={study.section} launchKey={study.launchKey} conversationId={cid} connected={!!(config.ready??config.has_key)} busy={busy} level={level||'undergraduate'} onClose={closeStudy} onConnect={()=>setSettings(true)}/></Suspense>}
+      {study.open&&<Suspense fallback={null}><StudyWindow tab={study.tab} onTab={tab=>setStudy(current=>({...current,tab,mode:'review',topic:''}))} mode={study.mode} topic={study.topic} section={study.section} launchKey={study.launchKey} conversationId={cid} connected={!!(config.ready??config.has_key)} busy={busy} level={level||'undergraduate'} onClose={closeStudy} onConnect={onOpenSettings}/></Suspense>}
       {appearance&&<Dialog title="Settings" className="settings-window" onClose={()=>setAppearance(false)}><div className="settings-layout">
         <nav className="settings-tabs" aria-label="Settings sections">{([['general','General','fa-graduation-cap'],['appearance','Appearance','fa-adjust'],['diagrams','Diagrams','fa-project-diagram'],['model','Model & API','fa-key'],['about','About','fa-info-circle']] as const).map(([id,label,icon])=><button type="button" key={id} aria-current={settingsTab===id?'page':undefined} onClick={()=>setSettingsTab(id)}><i className={'fas '+icon} aria-hidden="true"/>{label}</button>)}</nav>
         <div className="settings-pane">
           {settingsTab==='general'&&<section aria-label="General"><div className="setting-row"><div><b>Chemistry level</b><small>Sets vocabulary and depth of every answer.</small></div><button type="button" className="setting-value" onClick={()=>setLevelOpen(true)}>{LEVELS[level||'undergraduate'].short}<i className="fas fa-chevron-right" aria-hidden="true"/></button></div><div className="setting-row"><div><b id="followup-hints-label">Follow Up</b><small>Suggest a likely next question in the message box (Tab to use it).</small></div><button type="button" role="switch" aria-checked={followupHints} aria-labelledby="followup-hints-label" className="toggle-switch" onClick={()=>{const next=!followupHints;setFollowupHints(next);localStorage.setItem('chemez-followup-hints',next?'on':'off');}}><span className="toggle-knob"/><span className="toggle-text">{followupHints?'On':'Off'}</span></button></div><div className="setting-row"><div><b>Report a Bug</b><small>Share feedback or report a problem with ChemEZ.</small></div><button type="button" className="setting-value" onClick={()=>{setAppearance(false);window.setTimeout(openBugReport,0);}}>Report a Bug<i className="fas fa-chevron-right" aria-hidden="true"/></button></div></section>}
           {settingsTab==='appearance'&&<section aria-label="Appearance"><div className="setting-row"><div><b id="composer-dock-label">Dock chatbox at bottom</b><small>Turn off to float the chatbox over answers and reply near an earlier question.</small></div><button type="button" role="switch" aria-checked={composerDocked} aria-labelledby="composer-dock-label" className="toggle-switch" onClick={()=>setComposerDocked(value=>!value)}><span className="toggle-knob"/><span className="toggle-text">{composerDocked?'On':'Off'}</span></button></div>{!onWeb&&<div className="setting-row"><div><b id="native-fullscreen-label">Windowed maximize</b><small>Fill the desktop while keeping the menu bar and taskbar. Turn off to use native fullscreen.</small></div><button type="button" role="switch" aria-checked={!nativeFullscreen} aria-labelledby="native-fullscreen-label" className="toggle-switch" onClick={()=>{const next=!nativeFullscreen;setNativeFullscreen(next);localStorage.setItem('chemez-native-fullscreen',next?'on':'off');}}><span className="toggle-knob"/><span className="toggle-text">{nativeFullscreen?'Off':'On'}</span></button></div>}<div className="setting-row"><div><b id="glass-effects-label">Glass effects</b><small>Glass edges and highlights on cards and panels.</small></div><button type="button" role="switch" aria-checked={glassMode==='on'} aria-labelledby="glass-effects-label" className="toggle-switch" onClick={()=>setGlassMode(glassMode==='on'?'off':'on')}><span className="toggle-knob"/><span className="toggle-text">{glassMode==='on'?'On':'Off'}</span></button></div>{!onWeb&&<div className="setting-row stacked"><label htmlFor="glass"><b>Background opacity</b><span>{glass}%</span></label><input id="glass" type="range" min="50" max="100" value={glass} onChange={event=>setGlass(Number(event.target.value))}/><small>{reducedTransparency?'System Reduce Transparency is enabled. Translucency works; desktop blur is disabled.':'Desktop blur uses your system’s transparency settings.'}</small></div>}</section>}
           {settingsTab==='diagrams'&&<section aria-label="Diagrams"><DiagramPreferences inline/></section>}
-          {settingsTab==='model'&&<section aria-label="Model and API"><div className="setting-row"><div><b>Model</b><small>{config.config?config.config.model:'Not connected'}</small></div><button type="button" className="setting-value" disabled={busy} onClick={()=>{setAppearance(false);setSettings(true);}}>Manage model &amp; API key<i className="fas fa-chevron-right" aria-hidden="true"/></button></div></section>}
+          {settingsTab==='model'&&<section aria-label="Model and API"><div className="setting-row"><div><b>Model</b><small>{config.config?config.config.model:'Not connected'}</small></div><button type="button" className="setting-value" disabled={busy} onClick={()=>{setAppearance(false);onOpenSettings();}}>Manage model &amp; API key<i className="fas fa-chevron-right" aria-hidden="true"/></button></div></section>}
           {settingsTab==='about'&&<Suspense fallback={<p role="status">Loading About…</p>}><About onReportBug={()=>{setAppearance(false);window.setTimeout(openBugReport,0);}}/></Suspense>}
         </div>
       </div></Dialog>}

@@ -16,8 +16,10 @@ from urllib.parse import urlencode, urlparse
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
+
+from chemez.providers import ProviderError
 
 from . import accounts, publik
 from .seal import Seal
@@ -64,6 +66,79 @@ class StreamingSafeGZipMiddleware(GZipMiddleware):
     def __init__(self, app, minimum_size: int = 1024, compresslevel: int = 9, **kwargs):
         kwargs.setdefault('exclude_content_types', GZIP_EXCLUDED_CONTENT_TYPES)
         super().__init__(app, minimum_size=minimum_size, compresslevel=compresslevel, **kwargs)
+
+
+_DATA_IMAGE_URL = re.compile(r'^data:(image/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$', re.IGNORECASE)
+
+
+def _normalize_trial_messages(raw_messages, raw_system):
+    """Validate and convert OpenAI-style chat/multimodal messages for chemez.providers.Provider.stream."""
+    if not isinstance(raw_messages, list) or not 1 <= len(raw_messages) <= 32:
+        raise HTTPException(400, 'That request could not be read.')
+    if raw_system is not None and (not isinstance(raw_system, str) or len(raw_system) > 80_000):
+        raise HTTPException(400, 'That request could not be read.')
+    system_parts = [raw_system] if isinstance(raw_system, str) and raw_system else []
+    converted = []
+    for item in raw_messages:
+        if not isinstance(item, dict):
+            raise HTTPException(400, 'That request could not be read.')
+        role = item.get('role')
+        if role not in ('user', 'assistant', 'system'):
+            raise HTTPException(400, 'That request could not be read.')
+        content = item.get('content')
+        if role == 'system':
+            if isinstance(content, str):
+                if content:
+                    system_parts.append(content)
+            elif isinstance(content, list):
+                pieces = [p.get('text', '') for p in content if isinstance(p, dict) and p.get('type') == 'text' and isinstance(p.get('text'), str)]
+                joined = '\n'.join(pieces).strip()
+                if joined:
+                    system_parts.append(joined)
+            else:
+                raise HTTPException(400, 'That request could not be read.')
+            continue
+        if isinstance(content, str):
+            converted.append({'role': role, 'content': content})
+        elif isinstance(content, dict):
+            text = content.get('text', '')
+            images = content.get('images', [])
+            if not isinstance(text, str) or not isinstance(images, list) or len(images) > 4:
+                raise HTTPException(400, 'That request could not be read.')
+            clean_images = []
+            for img in images:
+                if not isinstance(img, dict) or not isinstance(img.get('mime'), str) or not isinstance(img.get('data'), str):
+                    raise HTTPException(400, 'That request could not be read.')
+                if not img['mime'].lower().startswith('image/'):
+                    raise HTTPException(400, 'That request could not be read.')
+                clean_images.append({'mime': img['mime'].lower(), 'data': img['data']})
+            converted.append({'role': role, 'content': {'text': text, 'images': clean_images} if clean_images else text})
+        elif isinstance(content, list):
+            texts, clean_images = [], []
+            for part in content:
+                if not isinstance(part, dict):
+                    raise HTTPException(400, 'That request could not be read.')
+                kind = part.get('type')
+                if kind == 'text':
+                    if not isinstance(part.get('text'), str):
+                        raise HTTPException(400, 'That request could not be read.')
+                    texts.append(part['text'])
+                elif kind == 'image_url':
+                    image_url = part.get('image_url')
+                    url = image_url.get('url') if isinstance(image_url, dict) else image_url
+                    match = _DATA_IMAGE_URL.match(url or '') if isinstance(url, str) else None
+                    if not match or len(clean_images) >= 4:
+                        raise HTTPException(400, 'That request could not be read.')
+                    clean_images.append({'mime': match.group(1).lower(), 'data': re.sub(r'\s+', '', match.group(2))})
+                else:
+                    raise HTTPException(400, 'That request could not be read.')
+            joined_text = '\n'.join(texts)
+            converted.append({'role': role, 'content': {'text': joined_text, 'images': clean_images} if clean_images else joined_text})
+        else:
+            raise HTTPException(400, 'That request could not be read.')
+    if not converted:
+        raise HTTPException(400, 'That request could not be read.')
+    return converted, '\n\n'.join(system_parts)
 
 
 def create_web_app(public_url: str, files: Path, secret: str, sessions: Sessions | None = None, auth_client=None, google_ready=True, trial: Trial | None = None) -> FastAPI:
@@ -193,7 +268,7 @@ def create_web_app(public_url: str, files: Path, secret: str, sessions: Sessions
         response.headers['X-Frame-Options'] = 'SAMEORIGIN'
         if secure:
             response.headers['Strict-Transport-Security'] = 'max-age=31536000'
-        if request.url.path.startswith(API):
+        if request.url.path.startswith(API) and 'cache-control' not in response.headers:
             response.headers['Cache-Control'] = 'no-store'
         return response
 
@@ -489,6 +564,75 @@ def create_web_app(public_url: str, files: Path, secret: str, sessions: Sessions
             update_cookies(request, response, settled)
         forget(response, 'chemez_openrouter')
         return response
+
+    @app.get(API + 'trial/status')
+    async def trial_status(request: Request):
+        if not trial:
+            return {'available': False}
+        guest = trial.guest(request.headers.get('x-trial-token'))
+        return {
+            'available': True,
+            'left': trial.left(guest),
+            'uses': trial.uses,
+            'day': guest.day,
+            'token': trial.cookie(guest),
+        }
+
+    @app.post(API + 'trial/complete')
+    async def trial_complete(request: Request):
+        if not trial:
+            raise HTTPException(404, 'Not found.')
+        length = request.headers.get('content-length', '')
+        if length.isdigit() and int(length) > MAX_BODY:
+            raise HTTPException(413, 'These images are too large to send together. Attach fewer, or smaller ones.')
+        body = await body_of(request)
+        messages, system_text = _normalize_trial_messages(body.get('messages'), body.get('system'))
+        guest = trial.guest(request.headers.get('x-trial-token'))
+        if guest.asking:
+            raise HTTPException(409, 'An answer is already being generated.')
+        who = visitor(request)
+        refusal = trial.refusal(guest, who)
+        if refusal:
+            return JSONResponse(
+                {
+                    'detail': refusal,
+                    'left': trial.left(guest),
+                    'day': guest.day,
+                    'token': trial.cookie(guest),
+                },
+                status_code=402,
+            )
+        trial.begin(guest)
+
+        async def ndjson():
+            try:
+                async for chunk in trial.stream(guest, messages, system_text):
+                    if chunk:
+                        yield json.dumps({'delta': chunk}) + '\n'
+                trial.finish(guest, who)
+                yield json.dumps({
+                    'done': True,
+                    'left': trial.left(guest),
+                    'day': guest.day,
+                    'token': trial.cookie(guest),
+                }) + '\n'
+            except ProviderError as exc:
+                trial.finish(guest, '')
+                yield json.dumps({
+                    'error': str(exc),
+                    'left': trial.left(guest),
+                    'day': guest.day,
+                    'token': trial.cookie(guest),
+                }) + '\n'
+            finally:
+                if guest.asking:
+                    trial.finish(guest, '')
+
+        return StreamingResponse(
+            ndjson(),
+            media_type='application/x-ndjson',
+            headers={'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no'},
+        )
 
     @app.api_route(API + '{rest:path}', methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
     async def unknown(rest: str):

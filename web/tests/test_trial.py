@@ -204,3 +204,60 @@ def test_nvidia_live_fallbacks_prioritized_for_nvapi_keys():
     ordered = trial._next_slots(pictures=False)
     assert ordered[0][1] == 'nvidia/nemotron-3.5-lightning-30b-a3b'
     assert ordered[0][2] == 'nvapi-fake-1'
+
+
+def test_daily_utc_reset_in_memory_from_cookie_and_legacy_cookie(monkeypatch):
+    import web.trial as trial_mod
+
+    current_day = ['2026-12-28']
+    monkeypatch.setattr(trial_mod.time, 'strftime', lambda fmt, *_a: current_day[0])
+
+    settings = {
+        'TRIAL_CHAT_1': 'https://integrate.api.nvidia.com/v1|nvidia/nemotron-3|k1',
+        'TRIAL_USES': '5',
+        'TRIAL_DAILY_MAX': '50',
+    }
+    FakeTrialProvider.asked, FakeTrialProvider.broken = [], set()
+    trial = Trial(settings, provider=FakeTrialProvider)
+    guest = trial.guest('')
+    assert guest.day == '2026-12-28' and trial.left(guest) == 5
+
+    for _ in range(5):
+        trial.begin(guest)
+        _collect(trial.stream(guest, [{'role': 'user', 'content': 'Hi'}], 'You are ChemEZ.'))
+        trial.finish(guest, 'from:127.0.0.1')
+
+    assert trial.left(guest) == 0
+    assert trial.refusal(guest, 'from:127.0.0.1') == trial_mod.USED_UP
+    assert 'today' in trial_mod.USED_UP.lower() and 'tomorrow' in trial_mod.USED_UP.lower()
+    assert '\u2014' not in trial_mod.USED_UP
+
+    day1_cookie = trial.cookie(guest)
+    parts = day1_cookie.split('.')
+    assert len(parts) == 4 and parts[1] == '5' and parts[2] == '2026-12-28'
+
+    # Same day on a fresh Trial preserves exhausted count.
+    same_day_fresh = Trial(settings, provider=FakeTrialProvider)
+    restored_same = same_day_fresh.guest(day1_cookie)
+    assert restored_same.name == guest.name and same_day_fresh.left(restored_same) == 0
+
+    # Advance to next UTC calendar day: both in-memory guest and cookie on a fresh Trial reset to 5!
+    current_day[0] = '2026-12-29'
+    assert trial.left(guest) == 5
+    assert guest.day == '2026-12-29'
+    assert trial.refusal(guest, 'from:127.0.0.1') == ''
+
+    next_day_fresh = Trial(settings, provider=FakeTrialProvider)
+    restored_next = next_day_fresh.guest(day1_cookie)
+    assert restored_next.name == guest.name
+    assert restored_next.day == '2026-12-29'
+    assert next_day_fresh.left(restored_next) == 5
+
+    # Legacy 3-part cookie (name.used.sig) preserves name and resets used to 0 for today.
+    legacy_payload = f'{guest.name}.5'
+    legacy_cookie = legacy_payload + '.' + next_day_fresh._sign(legacy_payload)
+    legacy_fresh = Trial(settings, provider=FakeTrialProvider)
+    restored_legacy = legacy_fresh.guest(legacy_cookie)
+    assert restored_legacy.name == guest.name
+    assert restored_legacy.day == '2026-12-29'
+    assert legacy_fresh.left(restored_legacy) == 5

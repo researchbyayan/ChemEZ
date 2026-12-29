@@ -110,7 +110,7 @@ def test_signed_out_account_starts_trial_and_sets_signed_cookie(trial_server):
 
     value = client.cookies.get('chemez_trial')
     parts = value.split('.')
-    assert len(parts) == 3 and parts[1] == '0'
+    assert len(parts) == 4 and parts[1] == '0' and len(parts[2]) == 10
 
 
 def test_guest_chat_cycles_failover_and_hides_real_keys(trial_server):
@@ -175,3 +175,98 @@ def test_guest_image_chat_routes_to_trial_image_slot(trial_server):
     assert FakeTrialProvider.asked == [
         ('https://integrate.api.nvidia.com/v1', 'meta/vision-one', IMAGE_KEY_1),
     ]
+
+
+def test_desktop_trial_status_and_complete_endpoints(trial_server):
+    client, _trial, _app = trial_server(uses=2)
+
+    status = client.get('trial/status')
+    assert status.status_code == 200
+    data = status.json()
+    assert data['available'] is True and data['left'] == 2 and data['uses'] == 2
+    token = data['token']
+    assert len(token.split('.')) == 4 and token.split('.')[1] == '0'
+    for secret in (CHAT_KEY_1, CHAT_KEY_2, IMAGE_KEY_1):
+        assert secret not in status.text
+
+    # Streaming completion decrements left and returns updated token without gzip buffering.
+    with client.stream(
+        'POST',
+        'trial/complete',
+        headers={'X-Trial-Token': token, 'Accept-Encoding': 'gzip'},
+        json={'messages': [{'role': 'user', 'content': 'What is water?'}], 'system': 'You are ChemEZ.'},
+    ) as resp:
+        assert resp.status_code == 200
+        assert 'content-encoding' not in resp.headers
+        assert resp.headers.get('x-accel-buffering') == 'no'
+        lines = [json.loads(line) for line in resp.iter_lines() if line.strip()]
+    assert any('delta' in ev and 'polar covalent' in ev['delta'] for ev in lines)
+    assert lines[-1]['done'] is True and lines[-1]['left'] == 1
+    token = lines[-1]['token']
+    assert token.split('.')[1] == '1'
+    for secret in (CHAT_KEY_1, CHAT_KEY_2, IMAGE_KEY_1):
+        assert secret not in json.dumps(lines)
+
+    # Multimodal OpenAI image_url payload routes to the trial image slot and uses final daily question.
+    FakeTrialProvider.asked = []
+    with client.stream(
+        'POST',
+        'trial/complete',
+        headers={'X-Trial-Token': token},
+        json={
+            'messages': [{
+                'role': 'user',
+                'content': [
+                    {'type': 'text', 'text': 'Identify this dot.'},
+                    {'type': 'image_url', 'image_url': {'url': f'data:image/png;base64,{ONE_PIXEL_PNG}'}},
+                ],
+            }],
+            'system': None,
+        },
+    ) as resp:
+        assert resp.status_code == 200
+        lines = [json.loads(line) for line in resp.iter_lines() if line.strip()]
+    assert FakeTrialProvider.asked == [
+        ('https://integrate.api.nvidia.com/v1', 'meta/vision-one', IMAGE_KEY_1),
+    ]
+    assert lines[-1]['done'] is True and lines[-1]['left'] == 0
+    token = lines[-1]['token']
+
+    # Next request is refused with HTTP 402 and daily reset message.
+    exhausted = client.post(
+        'trial/complete',
+        headers={'X-Trial-Token': token},
+        json={'messages': [{'role': 'user', 'content': 'One more?'}]},
+    )
+    assert exhausted.status_code == 402
+    body = exhausted.json()
+    assert body['detail'] == USED_UP and body['left'] == 0 and body['token'] == token
+
+
+def test_desktop_trial_complete_failure_does_not_decrement_left(trial_server):
+    client, _trial, _app = trial_server(uses=2, broken=('nvidia/chat-one', 'deepseek-ai/chat-two'))
+    token = client.get('trial/status').json()['token']
+    with client.stream(
+        'POST',
+        'trial/complete',
+        headers={'X-Trial-Token': token},
+        json={'messages': [{'role': 'user', 'content': 'What is water?'}], 'system': 'You are ChemEZ.'},
+    ) as resp:
+        assert resp.status_code == 200
+        lines = [json.loads(line) for line in resp.iter_lines() if line.strip()]
+    assert len(lines) == 1 and 'error' in lines[0] and lines[0]['left'] == 2
+    assert client.get('trial/status', headers={'X-Trial-Token': lines[0]['token']}).json()['left'] == 2
+
+
+def test_desktop_trial_endpoints_when_trial_disabled(tmp_path):
+    (tmp_path / 'web.html').write_text('<title>ChemEZ</title>')
+    (tmp_path / 'assets').mkdir()
+    app = create_web_app('http://127.0.0.1/chemez', tmp_path, SECRET, Sessions(), trial=None)
+    server = serve(app)
+    client = httpx.Client(base_url=server.address + '/chemez/api/', headers={'x-chemez': '1'}, timeout=30)
+    try:
+        assert client.get('trial/status').json() == {'available': False}
+        assert client.post('trial/complete', json={'messages': [{'role': 'user', 'content': 'Hi'}]}).status_code == 404
+    finally:
+        client.close()
+        server.finish()

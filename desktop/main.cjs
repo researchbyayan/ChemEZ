@@ -11,7 +11,9 @@ const { watchBackdrop } = require('./backdrop.cjs');
 const publik = require('./publik.cjs');
 const { setupReport, openReport } = require('./electron-report.cjs');
 const {timer,timingReceiver}=require('./performance.cjs');
+const { createTrialClient, TRIAL_OVER_MESSAGE } = require('./trial-client.cjs');
 let window, child, baseURL, activeRequest, backendReady, stopping = false;
+let trialClient = null;
 let recentRestarts = [];
 const token = randomBytes(32).toString('hex');
 const root = path.join(__dirname, '..');
@@ -172,18 +174,39 @@ ipcMain.handle('chemez:publik-use', async (event, use) => {
   else await callBackend('DELETE','/credentials');
   return (await callBackend('GET','/config')).json();
 });
+function trialEnabled() {
+  if (!trialClient) return false;
+  if (process.env.CHEMEZ_TRIAL_URL === 'off') return false;
+  if (process.env.CHEMEZ_TEST_SIGN_IN === '1') return false;
+  if (process.env.CHEMEZ_TEST_SKIP_PUBLIK === '1') return false;
+  if (sessionExpired || signInOffline) return false;
+  return true;
+}
 ipcMain.handle('chemez:request', async (event, command, payload) => {
   trusted(event);
   const [method, route] = resolveRoute(command,payload);
   await startupGate; // the app can be on screen before a returning person's session is restored
-  if(!signedInNow() && ['listConversations','searchConversations','listDiagrams'].includes(command))return [];
-  if(!signedInNow()){const empty=signedOutStudy(command);if(empty!==undefined)return empty;}
+  if(!signedInNow()){
+    const guest=trialEnabled();
+    if(guest){
+      if(command==='getConfig')return {config:{provider:'compatible',endpoint:'',model:'Free Trial'},has_key:true,ready:true,image_support:'supported',warning:''};
+      if(command==='suggestQuestion')return {question:''};
+      if(['saveConfig','saveVisionConfig','deleteKey','deleteVisionConfig','testConnection','testVisionConnection','loadModels'].includes(command))throw new Error('Sign in to connect your own AI service.');
+      if(['listConversations','searchConversations','listDiagrams'].includes(command)&&!trialClient.started())return [];
+      const empty=signedOutStudy(command);if(empty!==undefined)return empty;
+    }else{
+      if(['listConversations','searchConversations','listDiagrams'].includes(command))return [];
+      const empty=signedOutStudy(command);if(empty!==undefined)return empty;
+    }
+  }
   const body = requestBody(command, payload);
   return (await callBackend(method, route, body)).json();
 });
 ipcMain.handle('chemez:chat', async (event,payload) => {
   trusted(event);
-  if (!signedInNow()) throw new Error('Sign in to ChemEZ first.');
+  const guestTrial = !signedInNow() && trialEnabled();
+  if (!signedInNow() && !guestTrial) throw new Error('Sign in to ChemEZ first.');
+  if (guestTrial && trialClient.left() <= 0) throw new Error(TRIAL_OVER_MESSAGE);
   if (activeRequest) throw new Error('An answer is already in progress.');
   if (payload?.command != null && !['versus','stepbystep','synthesis','practice','nomenclature','lab','calc','spectra'].includes(payload.command)) throw new Error('Invalid selected command.');
   if (payload?.response_style !== undefined && !['balanced','concise','mechanism'].includes(payload.response_style)) throw new Error('Invalid answer style.');
@@ -193,7 +216,21 @@ ipcMain.handle('chemez:chat', async (event,payload) => {
   activeRequest = new AbortController();
   const send = value => { if (window && !window.isDestroyed()) window.webContents.send('chemez:event',value); };
   let hadError = false;
+  let priorConfig = null;
+  let shimConfigured = false;
   try {
+    if (guestTrial) {
+      const shim = await trialClient.ensureServer();
+      const state = await (await callBackend('GET','/config',undefined,activeRequest.signal)).json().catch(() => null);
+      if (state?.config && state.config.model !== 'Free Trial') priorConfig = state.config;
+      await callBackend('PUT','/config',{
+        provider:'compatible',
+        endpoint:shim.endpoint,
+        model:'Free Trial',
+        api_key:shim.token,
+      },activeRequest.signal);
+      shimConfigured = true;
+    }
     const response = await callBackend('POST','/chat',payload,activeRequest.signal);
     headersReady();
     let buffer = '';
@@ -207,6 +244,7 @@ ipcMain.handle('chemez:chat', async (event,payload) => {
         if (line.trim()) {
           firstEvent();
           const parsed = JSON.parse(line);
+          if (guestTrial && parsed?.type === 'start') trialClient.markStarted();
           if (parsed?.type === 'error') hadError = true;
           send(parsed);
         }
@@ -217,6 +255,20 @@ ipcMain.handle('chemez:chat', async (event,payload) => {
     if (error.name !== 'AbortError') send({type:'error',message:error.message});
   } finally {
     const aborted = !!activeRequest?.signal?.aborted;
+    if (guestTrial && shimConfigured) {
+      await callBackend('DELETE','/credentials').catch(() => {});
+      if (priorConfig) {
+        await callBackend('PUT','/config',{
+          provider:priorConfig.provider,
+          endpoint:priorConfig.endpoint || '',
+          model:priorConfig.model,
+          ...(priorConfig.auth_mode ? {auth_mode:priorConfig.auth_mode} : {}),
+          ...(Array.isArray(priorConfig.fallbacks) ? {fallbacks:priorConfig.fallbacks} : {}),
+        }).catch(() => {});
+      } else {
+        await callBackend('PUT','/config',{provider:'gemini',endpoint:'',model:'gemini-3.5-flash-lite'}).catch(() => {});
+      }
+    }
     completed();
     activeRequest = null;
     send({type:'finished'});
@@ -465,8 +517,9 @@ const cancellablePublikUI={...publikUI,show:async(s,signal)=>{
 async function matchServiceToSignIn(method) {
   const state=await (await callBackend('GET','/config')).json();
   const onPublik=isPublik(state.config?.endpoint);
+  const onTrialShim=state.config?.model==='Free Trial';
   if(method!=='publik'){
-    if(!onPublik)return;
+    if(!onPublik&&!onTrialShim)return;
     await callBackend('DELETE','/credentials');
     await callBackend('PUT','/config',{provider:'gemini',endpoint:'',model:'gemini-3.5-flash-lite'});
     return;
@@ -678,6 +731,9 @@ ipcMain.handle('chemez:account', async (event) => {
   const profile=readProfile();
   const expired=(method==='google'||method==='email')&&!(googleIdentity?.expires>Date.now())&&sessionExpired;
   const activeMethod=(method==='google'||method==='email')&&!(googleIdentity?.expires>Date.now())?null:method??null;
+  const guestTrial=!activeMethod&&!expired&&!signInOffline&&trialEnabled()
+    ?{left:trialClient.left(),started:trialClient.started()}
+    :undefined;
   return {
     method:activeMethod,
     // Tells accounts apart for things kept on this computer, without revealing the account.
@@ -688,6 +744,7 @@ ipcMain.handle('chemez:account', async (event) => {
     email:googleIdentity?.email,
     ...(expired?{expired:true}:{}),
     ...(signInOffline?{offline:true}:{}),
+    ...(guestTrial?{trial:guestTrial}:{}),
   };
 });
 ipcMain.handle('chemez:sign-out', async (event) => {
@@ -863,6 +920,7 @@ else {
   app.on('second-instance',() => {if(window){window.restore();window.focus();}});
   app.whenReady().then(() => {
     nativeTheme.themeSource='dark';
+    trialClient=createTrialClient({userData:app.getPath('userData'),baseUrl:process.env.CHEMEZ_TRIAL_URL});
     // Paint the lightweight shell immediately while Python, auth and cloud wiring run asynchronously.
     backendReady=startBackend();
     createWindow();
@@ -903,5 +961,5 @@ else {
   }).catch(error=>{dialog.showErrorBox('ChemEZ could not start',error.message);app.quit();});
   app.on('will-quit',() => {try{globalShortcut.unregisterAll();}catch{}});
   app.on('window-all-closed',() => app.quit());
-  app.on('before-quit',() => {stopping=true;engine.dispose();dictation.dispose();activeRequest?.abort();child?.kill();if(appTray){appTray.destroy();appTray=null;}});
+  app.on('before-quit',() => {stopping=true;trialClient?.dispose();engine.dispose();dictation.dispose();activeRequest?.abort();child?.kill();if(appTray){appTray.destroy();appTray=null;}});
 }

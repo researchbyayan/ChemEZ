@@ -40,7 +40,7 @@ MAX_TRIES_PER_CALL = 4
 SAME_ADDRESS = 4  # a shared network, such as a school, gets this many people's worth a day
 MAX_GUESTS = 10
 BUSY = 'The free questions are busy right now. Try again in a minute, or sign in and connect your own AI service.'
-USED_UP = 'You have used your free questions. Sign in and connect your own AI service to keep going.'
+USED_UP = 'You have used today’s free questions. Sign in and connect your own AI service, or come back tomorrow.'
 DAY_OVER = 'Today’s free questions are used up. Sign in and connect your own AI service, or come back tomorrow.'
 
 
@@ -146,8 +146,8 @@ def _parse_slot(raw: str) -> tuple[str, str, str] | None:
 
 
 class Guest:
-    def __init__(self, name, used):
-        self.name, self.used = name, used
+    def __init__(self, name, used, day=''):
+        self.name, self.used, self.day = name, used, day
         self.asking, self.calls, self.answer, self.failed = False, 0, '', False
 
 
@@ -236,38 +236,59 @@ class Trial:
             return [s for s in ordered if s[1] in good] + [s for s in ordered if s[1] not in good]
         return ordered
 
-    def _sign(self, text):
-        return hmac.new(self.secret, text.encode(), hashlib.sha256).hexdigest()[:32]
-
-    def cookie(self, guest):
-        text = f'{guest.name}.{guest.used}'
-        return text + '.' + self._sign(text)
-
-    def guest(self, cookie) -> Guest:
-        match = re.fullmatch(r'(([a-f0-9]{32})\.(\d{1,4}))\.([a-f0-9]{32})', cookie or '')
-        if match and hmac.compare_digest(self._sign(match[1]), match[4]):
-            name, used = match[2], int(match[3])
-        else:
-            name, used = secrets.token_hex(16), 0
-        guest = self.guests.get(name)
-        if guest is None:
-            guest = self.guests[name] = Guest(name, used)
-            while len(self.guests) > 20000:
-                self.guests.popitem(last=False)
-        self.guests.move_to_end(name)
-        return guest
-
-    def _today(self):
+    def _today(self) -> str:
         today = time.strftime('%Y-%m-%d', time.gmtime())
         if today != self.day:
             self.day, self.calls = today, 0
             self.addresses.clear()
+        return today
+
+    def _sync_day(self, guest: Guest) -> str:
+        today = self._today()
+        if guest.day != today:
+            guest.day = today
+            guest.used = 0
+        return today
+
+    def _sign(self, text):
+        return hmac.new(self.secret, text.encode(), hashlib.sha256).hexdigest()[:32]
+
+    def cookie(self, guest):
+        self._sync_day(guest)
+        text = f'{guest.name}.{guest.used}.{guest.day}'
+        return text + '.' + self._sign(text)
+
+    def guest(self, cookie) -> Guest:
+        today = self._today()
+        raw = cookie or ''
+        match4 = re.fullmatch(r'(([a-f0-9]{32})\.(\d{1,4})\.(\d{4}-\d{2}-\d{2}))\.([a-f0-9]{32})', raw)
+        if match4 and hmac.compare_digest(self._sign(match4[1]), match4[5]):
+            name = match4[2]
+            used = int(match4[3]) if match4[4] == today else 0
+        else:
+            match3 = re.fullmatch(r'(([a-f0-9]{32})\.(\d{1,4}))\.([a-f0-9]{32})', raw)
+            if match3 and hmac.compare_digest(self._sign(match3[1]), match3[4]):
+                name, used = match3[2], 0
+            else:
+                name, used = secrets.token_hex(16), 0
+        guest = self.guests.get(name)
+        if guest is None:
+            guest = self.guests[name] = Guest(name, used, today)
+            while len(self.guests) > 20000:
+                self.guests.popitem(last=False)
+        else:
+            self._sync_day(guest)
+            if used > guest.used:
+                guest.used = used
+        self.guests.move_to_end(name)
+        return guest
 
     def left(self, guest) -> int:
+        self._sync_day(guest)
         return max(0, self.uses - guest.used)
 
     def refusal(self, guest, address) -> str:
-        self._today()
+        self._sync_day(guest)
         if not self.left(guest):
             return USED_UP
         if self.calls >= self.daily or self.addresses[address] >= self.uses * SAME_ADDRESS:
@@ -275,14 +296,17 @@ class Trial:
         return ''
 
     def begin(self, guest):
+        self._sync_day(guest)
         guest.asking, guest.calls, guest.answer, guest.failed = True, 0, '', False
 
     def finish(self, guest, address):
         """Only a question the AI answered counts; calculations and failures are free."""
+        self._sync_day(guest)
         guest.asking = False
         if guest.answer and not guest.failed:
             guest.used += 1
-            self.addresses[address] += 1
+            if address:
+                self.addresses[address] += 1
 
     def provider_for(self, guest):
         trial = self
@@ -323,7 +347,7 @@ class Trial:
             self.calls += 1
             tries += 1
             config = {'provider': 'compatible', 'endpoint': url, 'model': model}
-            source = self.provider(config, key, transport=PublicOnlyTransport()).stream(messages, system=system).__aiter__()
+            source = self.provider(config, key, transport=PublicOnlyTransport()).stream(messages, system='' if system is None else system).__aiter__()
             said = []
             try:
                 said.append(await asyncio.wait_for(source.__anext__(), 20 if pictures else FIRST_WORD_SECONDS))
