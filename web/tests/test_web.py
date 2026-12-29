@@ -548,3 +548,45 @@ def test_gzip_and_immutable_asset_caching_without_buffering_chat_stream(web, tmp
         assert resp.headers.get('x-accel-buffering') == 'no'
         lines = [json.loads(line) for line in resp.iter_lines() if line.strip()]
     assert any(ev['type'] == 'done' for ev in lines)
+
+
+async def test_streaming_safe_gzip_middleware_excludes_ndjson_and_sse_directly():
+    from fastapi import FastAPI
+    from fastapi.responses import PlainTextResponse, StreamingResponse
+    from web.server import StreamingSafeGZipMiddleware
+
+    mini = FastAPI()
+    mini.add_middleware(StreamingSafeGZipMiddleware, minimum_size=1024)
+
+    @mini.get('/ndjson')
+    async def ndjson_route():
+        async def gen():
+            for i in range(40):
+                yield json.dumps({'type': 'draft_delta', 'delta': f'chunk-{i} ' + ('x' * 64)}) + '\n'
+        return StreamingResponse(gen(), media_type='application/x-ndjson')
+
+    @mini.get('/sse')
+    async def sse_route():
+        async def gen():
+            for i in range(40):
+                yield f'data: event-{i} ' + ('y' * 64) + '\n\n'
+        return StreamingResponse(gen(), media_type='text/event-stream')
+
+    @mini.get('/text')
+    async def text_route():
+        return PlainTextResponse('compressible chemistry text\n' * 100)
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=mini), base_url='http://test', headers={'Accept-Encoding': 'gzip'}) as client:
+        nd = await client.get('/ndjson')
+        assert nd.status_code == 200
+        assert 'content-encoding' not in nd.headers
+        assert len(nd.text.splitlines()) == 40
+
+        sse = await client.get('/sse')
+        assert sse.status_code == 200
+        assert 'content-encoding' not in sse.headers
+        assert 'event-39' in sse.text
+
+        txt = await client.get('/text')
+        assert txt.status_code == 200
+        assert txt.headers.get('content-encoding') == 'gzip'

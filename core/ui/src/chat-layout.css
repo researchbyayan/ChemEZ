@@ -1193,7 +1193,3 @@ main:has(.welcome) .composer-area:has(.slash-menu){z-index:20}
 .markdown > .markdown-table-scroll{
   contain:none;
 }
-.message:not(:last-child){
-  content-visibility:auto;
-  contain-intrinsic-size:auto 240px;
-}

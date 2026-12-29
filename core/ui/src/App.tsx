@@ -170,7 +170,7 @@ interface ChatComposerProps{
   onEditLastUser:()=>void;
   scrollRef:RefObject<HTMLDivElement|null>;
   showJumpRef:RefObject<boolean>;
-  onSend:(text:string,attached:ImageAttachment[],slash:string,fromComposer:boolean)=>Promise<boolean>;
+  onSend:(text:string,attached:ImageAttachment[],slash:string,fromComposer:boolean,branchQuestion?:Message|null,retry?:{command:string|null;style:AnswerStyle},onAccepted?:()=>void)=>Promise<boolean>;
 }
 
 const ChatComposer=memo(function ChatComposer({
@@ -394,13 +394,13 @@ const ChatComposer=memo(function ChatComposer({
 
   const submitCurrent=async()=>{
     const textToSend=input,attachedToSend=images,slashToSend=slash;
-    const started=await onSend(textToSend,attachedToSend,slashToSend,true);
-    if(started){
+    const clearSubmitted=()=>{
       if(slashToSend||(/^\/\w+/.exec(textToSend.trim())?.[0].toLowerCase()&&COMMAND_NAMES[/^\/\w+/.exec(textToSend.trim())![0].toLowerCase()]))setSlash('');
       setInput('');setImages([]);
       drafts.current.set(cid||'new',{text:'',images:[]});
       try{localStorage.setItem('chemez-draft','');}catch{}
-    }
+    };
+    await onSend(textToSend,attachedToSend,slashToSend,true,undefined,undefined,clearSubmitted);
   };
 
   const imageToolsAction=<button type="button" role="menuitem" className="slash-command image-menu-action" onMouseDown={event=>event.preventDefault()} onClick={()=>{setComposerMenu(false);void pickImage();}}><b><i className="far fa-image" aria-hidden="true"/> Add image</b><span>PNG, JPEG, WebP</span></button>;
@@ -730,7 +730,8 @@ export default function App(){
     slashArg='',
     fromComposer=false,
     branchQuestion:Message|null=editingRef.current,
-    retry?:{command:string|null;style:AnswerStyle}
+    retry?:{command:string|null;style:AnswerStyle},
+    onAccepted?:()=>void
   ):Promise<boolean>=>{
     if(busyRef.current||submission.current||(!text.trim()&&!attached.length))return false;
     const currentConfig=configRef.current;
@@ -750,7 +751,8 @@ export default function App(){
     const userContent:UserContent={text:text.trim(),images:attached,command:selected?selected.slice(1):null};
     setReplyTarget(null);
     submission.current=userContent;submissionStarted.current=false;
-    if(fromComposer)setEditing(null);
+    // Clear composer synchronously before streaming starts so a next draft typed during generation is never wiped.
+    if(fromComposer){setEditing(null);onAccepted?.();}
     streamStore.clear();
     try{
       let previous=messagesRef.current;
